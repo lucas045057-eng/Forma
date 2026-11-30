@@ -53,7 +53,10 @@ export function fitClockMap(anchors: readonly ClockAnchor[], sampleRate: number,
   };
 }
 
-/** Keeps anchors for the current epoch; invalidation (suspend, device change, frame gap) starts a new epoch. */
+/**
+ * Keeps anchors for the current epoch. It never changes epoch on its own: a rewinding audio clock is reported to the
+ * caller (CapturePipeline), which owns every epoch change so the coordinator always learns about it.
+ */
 export class ClockMapper {
   private anchors: ClockAnchor[] = [];
   private epochCounter = 0;
@@ -64,20 +67,20 @@ export class ClockMapper {
   }
 
   /** Read both clocks back to back. `readFrameTime` returns AudioContext.currentTime (s); `now` is performance.now. */
-  sample(readFrameTime: () => number, now: () => number): ClockAnchor {
+  read(readFrameTime: () => number, now: () => number): ClockAnchor {
     const before = now();
     const seconds = readFrameTime();
     const after = now();
-    const anchor = { frame: Math.round(seconds * this.sampleRate), pageTimeMs: (before + after) / 2, spanMs: after - before };
-    this.add(anchor);
-    return anchor;
+    return { frame: Math.round(seconds * this.sampleRate), pageTimeMs: (before + after) / 2, spanMs: after - before };
   }
 
-  add(anchor: ClockAnchor): void {
+  /** Adds an anchor to the current epoch, or reports `rewind` (nothing added) when the audio clock went backwards. */
+  add(anchor: ClockAnchor): 'ok' | 'rewind' {
     const last = this.anchors[this.anchors.length - 1];
-    if (last && anchor.frame < last.frame) { this.invalidate(); }
+    if (last && anchor.frame < last.frame) return 'rewind';
     this.anchors.push(anchor);
     if (this.anchors.length > this.maxAnchors) this.anchors.shift();
+    return 'ok';
   }
 
   invalidate(): string {

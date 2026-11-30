@@ -4,7 +4,7 @@ import { resampleTo16k } from './resample-16k.ts';
 import { decodeWavPcm16, encodeWavPcm16 } from './wav.ts';
 import { ClockMapper, fitClockMap, frameToPageTimeMs } from './clock-map.ts';
 import { DEFAULT_VAD_CONFIG, EnergyVad, type VadEvent } from './vad.ts';
-import { CapturePipeline } from './capture-pipeline.ts';
+import { CapturePipeline, isEpochChange } from './capture-pipeline.ts';
 import { CAPTURE_PROCESSOR_SOURCE } from './capture-worklet.ts';
 
 /** Runs the worklet processor source in a sandbox, driving `currentFrame` like the audio rendering thread does. */
@@ -110,12 +110,31 @@ describe('clock mapping', () => {
     expect(fitClockMap([], rate, 'e1').status).toBe('invalid');
   });
 
-  it('starts a new epoch when the audio clock goes backwards', () => {
+  it('reports a rewinding audio clock instead of changing epoch silently', () => {
     const m = new ClockMapper(48000);
-    m.add({ frame: 1000, pageTimeMs: 10, spanMs: 0.1 });
-    m.add({ frame: 500, pageTimeMs: 20, spanMs: 0.1 });
-    expect(m.epochId).toBe('epoch-1');
-    expect(m.current().anchors).toBe(1);
+    expect(m.add({ frame: 1000, pageTimeMs: 10, spanMs: 0.1 })).toBe('ok');
+    expect(m.add({ frame: 500, pageTimeMs: 20, spanMs: 0.1 })).toBe('rewind');
+    expect(m.epochId).toBe('epoch-0');
+  });
+
+  it('round-4 re-check: a clock rewind is emitted as an epoch change, and a later frame gap is still accepted', async () => {
+    const { reduceTurn, initialTurnState, DEFAULT_TURN_CONFIG } = await import('../turn-coordinator.ts');
+    const cfg = { ...DEFAULT_TURN_CONFIG, sampleRate: 48_000 };
+    const pipe = new CapturePipeline(48_000, { epochPrefix: 'C' });
+    let s = reduceTurn(initialTurnState, { type: 'session-start', epochId: pipe.epochId }, cfg).state;
+    pipe.push(new Float32Array(14_400), 0);
+    s = reduceTurn(s, { type: 'speech-start', frame: 4_800, timeMs: 100, epochId: pipe.epochId }, cfg).state;
+    let now = 0;
+    expect(pipe.sampleClock(() => 0.3, () => (now += 1))).toBeNull();
+    const rewind = pipe.sampleClock(() => 0, () => (now += 1));
+    expect(rewind).toMatchObject({ type: 'epoch-change', fromEpochId: 'C-0', epochId: 'C-1' });
+    s = reduceTurn(s, rewind!, cfg).state;
+    expect(s).toMatchObject({ epochId: 'C-1', turn: null, lastOutcome: { kind: 'cancelled' } });
+    // The next real gap continues the chain C-1 → C-2 and is accepted.
+    pipe.push(new Float32Array(2048), 0);
+    const gap = pipe.push(new Float32Array(2048), 50_000).find(isEpochChange)!;
+    expect(gap).toMatchObject({ fromEpochId: 'C-1', epochId: 'C-2' });
+    expect(reduceTurn(s, gap, cfg).dropped).toBeNull();
   });
 });
 

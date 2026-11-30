@@ -38,7 +38,7 @@ const SENSITIVE_VALUE = /\b(007[A-Za-z0-9+/=]{40,}|pst1\.[A-Za-z0-9_-]+\.[A-Za-z
 const SENSITIVE_PAIR = /(["']?[A-Za-z_-]*(?:token|secret|password|authorization|api[_-]?key|certificate|credential|signature|cookie)["']?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;&}]+)/gi;
 
 // A Cookie / Set-Cookie header value holds several pairs separated by ';' — mask the whole value up to the line end.
-const COOKIE_HEADER = /((?:set-)?cookie["']?\s*:\s*)("[^"]*"|[^\r\n]*)/gi;
+const COOKIE_HEADER = /((?:set-)?cookie["']?[ \t]*:[ \t]*)("[^"]*"|[^\r\n]*)/gi;
 
 function redactString(value: string): unknown {
   const trimmed = value.trim();

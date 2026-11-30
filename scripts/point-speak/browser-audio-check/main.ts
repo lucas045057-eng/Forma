@@ -37,7 +37,7 @@ async function run(options: RunOptions) {
   pipeline = new CapturePipeline(capture.sampleRate);
   const clock = pipeline.clock;
   const ring = pipeline.ring;
-  const timer = setInterval(() => clock.sample(() => capture.context.currentTime, () => performance.now()), 250);
+  const timer = setInterval(() => { const e = pipeline!.sampleClock(() => capture.context.currentTime, () => performance.now()); if (e) events.push(e); }, 250);
   await new Promise(r => setTimeout(r, options.seconds * 1000));
   clearInterval(timer);
 

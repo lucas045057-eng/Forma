@@ -125,8 +125,19 @@ export interface TrackerOptions {
   onHover?: (elementId: string | null) => void;
 }
 
-/** Wires a canvas container to a PointerHistory. Returns a disposer. */
-export function attachPointerTracker(container: HTMLElement, options: TrackerOptions): () => void {
+export interface PointerTrackerHandle {
+  /** Re-sample the unmoved pointer now (call after the app changes the scene or anything that may move the canvas). */
+  relayout(): void;
+  dispose(): void;
+}
+
+/**
+ * Wires a canvas container to a PointerHistory. Layout samples are taken on container resize, window resize/scroll,
+ * and — while the pointer is inside the canvas — whenever the canvas rectangle or the scene version changes between
+ * animation frames, so a canvas that only moves (e.g. a panel opening above it) or a scene edit under a stationary
+ * pointer is re-hit-tested without relying on the caller.
+ */
+export function attachPointerTracker(container: HTMLElement, options: TrackerOptions): PointerTrackerHandle {
   const elementAt = (target: Element | null) => {
     const hit = target?.closest('[data-el-id]') ?? null;
     return hit && container.contains(hit) ? hit.getAttribute('data-el-id') : null;
@@ -134,6 +145,8 @@ export function attachPointerTracker(container: HTMLElement, options: TrackerOpt
   const recorder = new PointerRecorder(options.history);
   // Last viewport position of the pointer while it is inside the canvas (null after leaving).
   let lastClient: { x: number; y: number } | null = null;
+  let hovered: string | null = null;
+  const setHover = (id: string | null) => { if (id !== hovered) { hovered = id; options.onHover?.(id); } };
   const locate = () => {
     if (!lastClient) return null;
     const rect = container.getBoundingClientRect();
@@ -143,32 +156,61 @@ export function attachPointerTracker(container: HTMLElement, options: TrackerOpt
       elementId: elementAt(document.elementFromPoint(lastClient.x, lastClient.y)),
     };
   };
-  let frame = 0;
-  let hovered: string | null = null;
-  const flush = () => { frame = 0; recorder.flush(); };
+  let observed = { key: '', version: options.sceneVersion() };
+  const rectKey = () => { const r = container.getBoundingClientRect(); return `${r.left},${r.top},${r.width},${r.height},${container.scrollLeft},${container.scrollTop}`; };
+  const relayout = () => {
+    observed = { key: rectKey(), version: options.sceneVersion() };
+    const here = locate();
+    recorder.layout(performance.now(), observed.version, () => here);
+    if (!here) lastClient = null;
+    setHover(here?.elementId ?? null);
+  };
+  let flushFrame = 0;
+  const flush = () => { flushFrame = 0; recorder.flush(); };
+  // Layout watcher: one rect read per frame, only while the pointer is inside the canvas.
+  let watchFrame = 0;
+  const watch = () => {
+    watchFrame = 0;
+    if (!lastClient) return;
+    if (rectKey() !== observed.key || options.sceneVersion() !== observed.version) relayout();
+    if (lastClient) watchFrame = requestAnimationFrame(watch);
+  };
   const move = (e: PointerEvent) => {
     const rect = container.getBoundingClientRect();
     const elementId = elementAt(e.target instanceof Element ? e.target : null);
-    if (elementId !== hovered) { hovered = elementId; options.onHover?.(hovered); }
+    setHover(elementId);
     lastClient = { x: e.clientX, y: e.clientY };
+    observed = { key: rectKey(), version: options.sceneVersion() };
     const point = { x: e.clientX - rect.left + container.scrollLeft, y: e.clientY - rect.top + container.scrollTop };
-    if (recorder.pointer({ timeMs: e.timeStamp, point, elementId }, options.sceneVersion()) && !frame) frame = requestAnimationFrame(flush);
+    if (recorder.pointer({ timeMs: e.timeStamp, point, elementId }, observed.version) && !flushFrame) flushFrame = requestAnimationFrame(flush);
+    if (!watchFrame) watchFrame = requestAnimationFrame(watch);
   };
   const leave = (e: PointerEvent) => {
-    if (hovered !== null) { hovered = null; options.onHover?.(null); }
+    setHover(null);
     lastClient = null;
     recorder.leave(e.timeStamp, options.sceneVersion());
   };
-  const resize = new ResizeObserver(() => recorder.layout(performance.now(), options.sceneVersion(), locate));
+  const onLayout = () => relayout();
+  const resize = new ResizeObserver(onLayout);
   container.addEventListener('pointermove', move);
   container.addEventListener('pointerdown', move);
   container.addEventListener('pointerleave', leave);
+  container.addEventListener('scroll', onLayout, { passive: true });
+  window.addEventListener('resize', onLayout);
+  window.addEventListener('scroll', onLayout, { passive: true, capture: true });
   resize.observe(container);
-  return () => {
-    container.removeEventListener('pointermove', move);
-    container.removeEventListener('pointerdown', move);
-    container.removeEventListener('pointerleave', leave);
-    resize.disconnect();
-    if (frame) cancelAnimationFrame(frame);
+  return {
+    relayout,
+    dispose() {
+      container.removeEventListener('pointermove', move);
+      container.removeEventListener('pointerdown', move);
+      container.removeEventListener('pointerleave', leave);
+      container.removeEventListener('scroll', onLayout);
+      window.removeEventListener('resize', onLayout);
+      window.removeEventListener('scroll', onLayout, { capture: true });
+      resize.disconnect();
+      if (flushFrame) cancelAnimationFrame(flushFrame);
+      if (watchFrame) cancelAnimationFrame(watchFrame);
+    },
   };
 }

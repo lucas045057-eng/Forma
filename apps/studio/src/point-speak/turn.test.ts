@@ -169,6 +169,8 @@ describe('trace export', () => {
     const cookies = JSON.stringify(buildTrace({ ...base, extra: { headers: 'Cookie: preference=light; sid=demo-marker\nAccept: */*', set: 'Set-Cookie: sid=demo-marker; Path=/' } }, { exportedAt: 'now', includeAudio: false, includeFullPointer: false }));
     expect(cookies).not.toContain('demo-marker');
     expect(cookies).toContain('Accept');
+    // An empty Cookie header must not swallow the next diagnostic line.
+    expect(JSON.stringify(buildTrace({ ...base, extra: { headers: 'Cookie:\nX-Request-ID: r4' } }, { exportedAt: 'now', includeAudio: false, includeFullPointer: false }))).toContain('X-Request-ID: r4');
   });
 
   it('never alters audio bytes and only exports them on request', () => {

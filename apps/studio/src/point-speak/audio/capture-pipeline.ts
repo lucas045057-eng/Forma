@@ -5,7 +5,9 @@ import { PcmRingBuffer } from './ring-buffer.ts';
 import { ClockMapper } from './clock-map.ts';
 import { DEFAULT_VAD_CONFIG, EnergyVad, type VadConfig, type VadEvent } from './vad.ts';
 
-export type PipelineEvent = (VadEvent & { epochId: string }) | { type: 'epoch-change'; fromEpochId: string; epochId: string; reason: string; atFrame: number };
+export type EpochChangeEvent = { type: 'epoch-change'; fromEpochId: string; epochId: string; reason: string; atFrame: number };
+export type PipelineEvent = (VadEvent & { epochId: string }) | EpochChangeEvent;
+export const isEpochChange = (e: PipelineEvent): e is EpochChangeEvent => e.type === 'epoch-change';
 
 export class CapturePipeline {
   readonly ring: PcmRingBuffer;
@@ -41,12 +43,24 @@ export class CapturePipeline {
     return events;
   }
 
+  /**
+   * Samples the audio clock for the frame→page mapping. A clock that went backwards starts a new epoch through the
+   * same path as a frame gap, so the epoch change is always emitted (never changed silently inside the mapper).
+   */
+  sampleClock(readFrameTime: () => number, now: () => number): EpochChangeEvent | null {
+    const anchor = this.clock.read(readFrameTime, now);
+    if (this.clock.add(anchor) === 'ok') return null;
+    const event = this.newEpoch(`audio clock went back to frame ${anchor.frame}`, anchor.frame);
+    this.clock.add(anchor);
+    return event;
+  }
+
   /** AudioContext suspended/resumed or the input device changed. */
-  invalidate(reason: string, atFrame: number): PipelineEvent {
+  invalidate(reason: string, atFrame: number): EpochChangeEvent {
     return this.newEpoch(reason, atFrame);
   }
 
-  private newEpoch(reason: string, atFrame: number): PipelineEvent {
+  private newEpoch(reason: string, atFrame: number): EpochChangeEvent {
     const fromEpochId = this.clock.epochId;
     this.ring.reset();
     this.vad = new EnergyVad(this.vadConfig);
