@@ -42,10 +42,9 @@ vercel build --prod && vercel deploy --prebuilt --prod
 # 或若本地脚本已通过 Build Output API v3 构建完成：
 vercel deploy --prebuilt --prod
 
-# 方式 B（Vercel Git 集成）：
-# Project Settings -> Build & Development Settings
-#   Build Command: pnpm build:point-speak
-#   Output Directory: .vercel/output  （或由 Build Output API v3 自动识别）
+# 方式 B（Vercel Git 集成，仓库根已提供 `vercel.json`）：
+# vercel.json 已预设 installCommand: "pnpm install --frozen-lockfile"、
+# buildCommand: "pnpm build:point-speak" 与 outputDirectory: ".vercel/output"
 ```
 
 部署完成后，先在隐私模式/无账号环境下核验：

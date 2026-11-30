@@ -1,0 +1,47 @@
+# 边说边指 · 验收核对汇总（AC-01 ～ AC-14）
+
+> 状态：工程实现（T01–T05）与本地真实上游联调已全部通过并合入分支 `feat/point-speak`；Vercel 生产部署与 SC-01～SC-05 真人实测（T06）待完成。  
+> 本文严格遵守 [PRD FR-09](../point-speak/PRD.md)：绝不将合成音频/合成 E2E 冒充真人实测证据，亦不预先填写尚未发生的线上链接或真人实验数据。
+
+---
+
+## 1. 工程与产品验收矩阵（AC-01 ～ AC-14）
+
+| AC 编号 | 验收要求 | 当前状态 | 已验证事实与文件/命令证据 |
+|---|---|---|---|
+| **AC-01** | 公开 Vercel 链接可用 | **待部署 (T06)** | 已就绪 Build Output API v3 构建脚手架 [`vercel.json`](../../vercel.json) 与 [`scripts/point-speak/build.mjs`](../../scripts/point-speak/build.mjs)（产出 `.vercel/output/{config.json,static,functions}`）；待配置 Vercel Token 与生产环境变量后部署并实测免登录直连。 |
+| **AC-02** | 视觉保真且范围收敛 | **PASS** | [`apps/studio/point-speak.html`](../../apps/studio/point-speak.html)、[`PointSpeakScene.tsx`](../../apps/studio/src/point-speak/PointSpeakScene.tsx)、[`App.tsx`](../../apps/studio/src/point-speak/App.tsx) 在同页渲染受控版「木间 · 雪松无火香薰」商品页（3 个 `<Button>` 实例 A/B/C + 3 张卖点卡片 + 纯 CSS 商品视觉 + 留白区）；界面无填 Key 表单，诊断面板默认收起。[`arch-guard.test.ts`](../../apps/studio/src/arch-guard.test.ts)（8 项）验证首屏静态导入图不含 Three.js 与 `agora-rtc-sdk-ng`。 |
+| **AC-03** | 实例隔离与全量坐标采集 | **PASS** | [`pointer-tracker.ts`](../../apps/studio/src/point-speak/pointer-tracker.ts) 在画布内任何区域（含悬停元素上）同时记录 `point` 与 `elementId`（离开画布后置 `point: null`），通过 8/8 Chromium 裁剪/重排回归（`pnpm check:pointer-reflow:point-speak`）与 E2E SC-01（仅改 A/B，第 3 个同源实例 C 保持原背景色 `rgb(117, 96, 68)`）。 |
+| **AC-04** | 凭据核实与时间/职责有据 | **PASS** | M0 探针 [`capability-probe.md`](./capability-probe.md) 与纠错留证 [`ai-factchecks.md`](./ai-factchecks.md)（FC-01～FC-05）锁定路径 II（`local-16k-sidecar`，[`decisions.md`](./decisions.md) D02）：废除静音僵尸 MLLM，Agora 负责 `ps_*` 独立频道与 RTC 音频上行状态，浏览器 `16kHz` PCM16 WAV 重采样后经 `gemini-3.5-transcribe` 获取 UTF-8 词级时间。T03 浏览器共享音轨验证见 [`browser-audio-check.md`](./browser-audio-check.md)。 |
+| **AC-05** | 多指代、移动落点与撤销可用 | **PASS** | E2E（[SC-01/SC-02](../../tests/point-speak/point-speak.spec.ts)）与单测验证同句双「这个」独立改色、`move_to` 渲染可视化落点标记（`data-testid="landing-marker"`）、边界钳制与整轮撤销恢复全部修改前坐标；`--env` 本地真实上游链路也已跑通双「这个」改色回执「已修改：A 背景 → 红色；B 背景 → 蓝色」。 |
+| **AC-06** | 五种情况均已完成真人测试 | **待真人实测 (T06)** | 已准备真人测试脚本 [`manual-test-script.md`](./manual-test-script.md)、冻结配置 [`experiment-config.json`](./experiment-config.json) 及指标表头 [`trials.csv`](./trials.csv)（严格分列 `wordOnsetErrorMs` 与 `gestureSpeechGapMs`）。当前仓库仅含 `synthetic-replay-sample`（模式标为 `synthetic`）与本地真实上游合成音验证，不含任何伪造的真人 `live` 数据。 |
+| **AC-07** | 不确定性澄清闭环一致 | **PASS** | 共享单测（`packages/shared` 114/114）、[`engine.test.ts`](../../apps/studio/src/point-speak/engine.test.ts) 与 Playwright E2E 验证：候选竞争触发澄清条（`data-testid="clarify-bar"`）并在画布高亮多个候选，点击候选局部确认原子提交，不发第二次 `/api/align-and-edit`；取消/超时不修改场景。 |
+| **AC-08** | 无重复或跨轮过期执行 | **PASS** | [`turn-coordinator.ts`](../../apps/studio/src/point-speak/turn-coordinator.ts) 与 [`engine.ts`](../../apps/studio/src/point-speak/engine.ts) 通过单调 `turnId`、`revision`、代次计数与 `expectedSceneVersion` 守卫防止重复提交，并在 E2E 中验证「处理中点击重置后，迟到响应被丢弃且画布不变」。 |
+| **AC-09** | 访客会话与服务端凭据隔离 | **PASS (本地/隔离包)；待线上终验 (T06)** | [`session.ts`](../../server/point-speak/session.ts) / [`agora.ts`](../../server/point-speak/agora.ts) / [`http.ts`](../../server/point-speak/http.ts) / [`redact.ts`](../../server/point-speak/redact.ts)（14/14 服务端单测）+ 隔离零 `node_modules` 函数 smoke check（缺凭据/缺 `APP_ORIGIN`/非法证书均 `503 NOT_CONFIGURED`，跨源 `403 FORBIDDEN_ORIGIN`，篡改/过期 `401`）+ **本地真实 Agora RTC 双浏览器上下文验证**（各自获得独立 `ps_*` 频道与 `pst1.*` 令牌，停止访客 2 后访客 1 保持在线，导出 JSON 与 `git diff` 凭据扫描 0 命中）。 |
+| **AC-10** | 替代方案同条件聚焦比较 | **PASS (脚手架)；待真人数据 (T06)** | [`scripts/point-speak/replay.mjs`](../../scripts/point-speak/replay.mjs) 直接复用共享纯函数 `resolveMentions + compileEditPlan` 在同条件下对比 `instant` 与 `bounded-lookback`，输出区分 `mode=replay` 与 `sourceMode`，已对 3 组合成样本验证工作正常；待 T06 真人采集后生成正式 [`comparison.csv`](./comparison.csv)。 |
+| **AC-11** | `recipe.md` 合规且含一手证据 | **待定稿 (T06)** | 前置素材 [`ai-factchecks.md`](./ai-factchecks.md)（FC-01～FC-05）已于 M0 起实时归档；待 T06 真人数据齐备后由作者主导定稿 ≤1500 字 `docs/point-speak/recipe.md`。 |
+| **AC-12** | 部署、代码与文档严格一致 | **进行中 (T06)** | 严格遵守自然原子提交与 `.gitignore` 状态隔离（`.ai-workflow/`、`.vercel/`、`test-results/` 均不入库）；最终 Vercel 重部署与三链接一致将在 T06 收尾时核验。 |
+| **AC-13** | 必要自动化验证通过 | **PASS** | 最近一次全量运行 `pnpm check:point-speak`（含类型检查、`@spatial/shared` 114/114、`@spatial/studio` 235/235、`server/point-speak` 14/14、`probe-offline-check.mjs` 15/15、Vite+esbuild 构建与凭据扫描、Chromium 合成 E2E 6/6）与 `pnpm replay:point-speak` 全部通过。 |
+| **AC-14** | 精简验收汇总完整 | **PASS (初版)** | 本文即 AC-01～AC-14 唯一汇总；T06 完成后将原地更新 AC-01 / AC-06 / AC-09(线上) / AC-10 / AC-11 / AC-12 实测结果。 |
+
+---
+
+## 2. 本地生产构建 + 真实云端上游联调实测（`synthetic` 音频）
+
+在正式部署 Vercel 前，对完整打包产物（`dist/point-speak` + `.vercel/output/functions/api/**.func/index.mjs`）运行同源服务并接入真实环境变量（不含 `--synthetic-e2e` 桩），注入仓库 M0 合成中文录音（[`synthetic-native.wav`](./probe-samples/2026-11-30T12-31-24-503Z/synthetic-native.wav)）：
+
+- **双访客真实 Agora RTC 隔离**：两个独立 Chromium 上下文先后点击「开始」，均成功加入真实声网国际版 RTC 并显示「已连接 · RTC connected」，分配到不同独立频道（`ps_700ff9a32dd0` vs `ps_b0929f4b4e70`）、`evidenceMode: "live"`；跨源 `Origin: https://evil.example.com` 返回 `403 FORBIDDEN_ORIGIN`，篡改 `pst1.*` 后调用 `/api/copilot/leave` 返回 `401 SESSION_INVALID`；访客 2 点击「停止」后访客 1 保持在线。
+- **端到端对齐（真实 `16kHz` 重采样 + 真实 `models/gemini-3.5-transcribe` + 确定性规则）**：
+  - 首次请求遇到上游瞬时 `HTTP 429`：前端正确给出明确非静默错误「未执行：词时间转写失败（HTTP 429）」，未改动场景任何颜色，导出 JSON 凭据扫描 **0 命中**。
+  - 复测一次成功返回 HTTP `200`：上传 `wavBytes: 123564`（约 3.86 秒 16kHz 单声道 PCM16 WAV），本地重采样耗时 `resampleMs: 331 ms`，Gemini 转写 `timingRequestMs: 4168 ms`，确定性规则解析 `intentRequestMs: 0 ms`（`intentParser: "deterministic-rule"`），端到端 `responseLatencyMs: 4517 ms`，转写文本「这个改成红色。这个改成蓝色。」，成功产出 `planStatus: "ready"` 与两步操作（`btn-buy -> #d64541`、`btn-save -> #2f6fd6`），页面呈现回执「已修改：A 背景 → 红色；B 背景 → 蓝色」。
+  - **注**：该次联调音频来自合成 `.wav` 假麦克风，仅用于工程链路真实性核验，**不计入 T06 真人 `trials.csv`**。
+
+---
+
+## 3. 已知客观限制与后续（T06）收尾项
+
+1. **外部 API 限流与长尾耗时**：实测 `models/gemini-3.5-transcribe` 单次词时间转写约 `3–4.2 s`（占整轮延迟 90%+），且存在偶发上游 `HTTP 429` 瞬时限流（当前服务端按真实失败返回 `502` 由用户直接重试，不做隐藏自动阻塞重试）。
+2. **重采样与客户端时序**：4 秒音频在主线程抗混叠下采样约 `330 ms`，处于可接受交互范围；硬件采集延迟 `captureOffsetMs` 在浏览器环境显式置为 `null` 并在诊断中透明展示未知项。
+3. **待完成（T06）**：
+   - 将当前仓库部署至 Vercel 公开环境并配置环境变量（`AGORA_APP_ID`、`AGORA_APP_CERTIFICATE`、`SESSION_SIGNING_SECRET`、`GEMINI_API_KEY`、`APP_ORIGIN` 等）；
+   - 由作者按 [`manual-test-script.md`](./manual-test-script.md) 完成真人 SC-01～SC-05 实测、人工音频词起音标定与同条件对比，最终定稿 ≤1500 字 `recipe.md`。
