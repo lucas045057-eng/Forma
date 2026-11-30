@@ -74,11 +74,7 @@ export class PointerRecorder {
   private pending: { o: PointerObservation; version: number } | null = null;
   private lastTarget: string | null | undefined;
 
-  /**
-   * @param hitTest element id under a canvas point right now; used for layout samples, because after a reflow a
-   * different element may sit under the unmoved pointer.
-   */
-  constructor(private readonly history: PointerHistory, private readonly hitTest: (point: { x: number; y: number }) => string | null) {}
+  constructor(private readonly history: PointerHistory) {}
 
   /** Returns true when a coalesced move is now pending and the caller should schedule `flush`. */
   pointer(o: PointerObservation, version: number): boolean {
@@ -102,13 +98,16 @@ export class PointerRecorder {
     this.history.observe({ timeMs, point: null, elementId: null }, version);
   }
 
-  /** Layout changed: record the pointer's latest position (after flushing) under the new version, re-hit-tested. */
-  layout(timeMs: number, version: number): void {
+  /**
+   * Layout changed. `locate` reports where the unmoved pointer is now, after the reflow: its new canvas position and
+   * the element under it (the canvas may have moved or resized, so the old canvas point is not reused). null means
+   * the pointer is outside the canvas.
+   */
+  layout(timeMs: number, version: number, locate: () => { point: { x: number; y: number }; elementId: string | null } | null): void {
     this.flush();
-    const point = this.history.all().pop()?.point ?? null;
-    const elementId = point ? this.hitTest(point) : null;
-    this.lastTarget = point ? elementId : undefined;
-    this.history.observe({ timeMs, point, elementId }, version, true);
+    const here = locate();
+    this.lastTarget = here ? here.elementId : undefined;
+    this.history.observe({ timeMs, point: here?.point ?? null, elementId: here?.elementId ?? null }, version, true);
   }
 
   flush(): void {
@@ -132,10 +131,18 @@ export function attachPointerTracker(container: HTMLElement, options: TrackerOpt
     const hit = target?.closest('[data-el-id]') ?? null;
     return hit && container.contains(hit) ? hit.getAttribute('data-el-id') : null;
   };
-  const recorder = new PointerRecorder(options.history, point => {
+  const recorder = new PointerRecorder(options.history);
+  // Last viewport position of the pointer while it is inside the canvas (null after leaving).
+  let lastClient: { x: number; y: number } | null = null;
+  const locate = () => {
+    if (!lastClient) return null;
     const rect = container.getBoundingClientRect();
-    return elementAt(document.elementFromPoint(rect.left + point.x - container.scrollLeft, rect.top + point.y - container.scrollTop));
-  });
+    if (lastClient.x < rect.left || lastClient.x >= rect.right || lastClient.y < rect.top || lastClient.y >= rect.bottom) return null;
+    return {
+      point: { x: lastClient.x - rect.left + container.scrollLeft, y: lastClient.y - rect.top + container.scrollTop },
+      elementId: elementAt(document.elementFromPoint(lastClient.x, lastClient.y)),
+    };
+  };
   let frame = 0;
   let hovered: string | null = null;
   const flush = () => { frame = 0; recorder.flush(); };
@@ -143,14 +150,16 @@ export function attachPointerTracker(container: HTMLElement, options: TrackerOpt
     const rect = container.getBoundingClientRect();
     const elementId = elementAt(e.target instanceof Element ? e.target : null);
     if (elementId !== hovered) { hovered = elementId; options.onHover?.(hovered); }
+    lastClient = { x: e.clientX, y: e.clientY };
     const point = { x: e.clientX - rect.left + container.scrollLeft, y: e.clientY - rect.top + container.scrollTop };
     if (recorder.pointer({ timeMs: e.timeStamp, point, elementId }, options.sceneVersion()) && !frame) frame = requestAnimationFrame(flush);
   };
   const leave = (e: PointerEvent) => {
     if (hovered !== null) { hovered = null; options.onHover?.(null); }
+    lastClient = null;
     recorder.leave(e.timeStamp, options.sceneVersion());
   };
-  const resize = new ResizeObserver(() => recorder.layout(performance.now(), options.sceneVersion()));
+  const resize = new ResizeObserver(() => recorder.layout(performance.now(), options.sceneVersion(), locate));
   container.addEventListener('pointermove', move);
   container.addEventListener('pointerdown', move);
   container.addEventListener('pointerleave', leave);

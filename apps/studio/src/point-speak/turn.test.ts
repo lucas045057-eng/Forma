@@ -19,7 +19,7 @@ const play = (events: TurnEvent[], start: TurnState = initialTurnState) => {
 const step = (state: TurnState, e: TurnEvent) => reduceTurn(state, e, config);
 const start: TurnEvent = { type: 'session-start', epochId: 'e0' };
 const speech = (frame = 48_000, epochId = 'e0'): TurnEvent => ({ type: 'speech-start', frame, timeMs: frame / 48, epochId });
-const seal = (frame: number, reason: 'vad' | 'manual' = 'vad', epochId = 'e0', lastVoicedFrame?: number): TurnEvent => ({ type: 'seal', frame, reason, epochId, lastVoicedFrame });
+const seal = (frame: number, reason: 'vad' | 'manual' = 'vad', epochId = 'e0', lastVoicedFrame = frame): TurnEvent => ({ type: 'seal', frame, reason, epochId, lastVoicedFrame });
 
 describe('turn coordinator', () => {
   it('seals once and submits speech start − 200 ms … last voiced + 150 ms', () => {
@@ -27,8 +27,9 @@ describe('turn coordinator', () => {
     expect(state.phase).toBe('processing');
     expect(log[2].effects).toEqual([{ type: 'submit', turnId: 'turn-1', revision: 0, epochId: 'e0', fromFrame: 38_400, toFrame: 103_200, sealReason: 'vad' }]);
     expect(log[3].dropped).toMatch(/already sealed/);
-    // Without a VAD voiced frame a manual seal ends at the button press, plus post-roll.
-    expect(play([start, speech(48_000), seal(100_000, 'manual')]).log[2].effects[0]).toMatchObject({ fromFrame: 38_400, toFrame: 107_200 });
+    // Re-check round 3: 11.8 s of speech, 300 ms of silence, then 「说完」 — measured on voiced speech, so it is submitted.
+    const longCapture = play([start, speech(0)]).state;
+    expect(step(longCapture, seal(48_000 * 12.1, 'manual', 'e0', 566_400)).effects).toEqual([expect.objectContaining({ toFrame: 566_400 + 7_200 })]);
   });
 
   it('cancels instead of submitting when voiced speech exceeds 12 s — the same rule for tick and seal', () => {
@@ -50,7 +51,7 @@ describe('turn coordinator', () => {
 
   it('invalidates a sealed turn that is still waiting for its response when the clock epoch changes', () => {
     let s = play([start, speech(), seal(100_000)]).state;
-    s = step(s, { type: 'epoch-change', epochId: 'e1' }).state;
+    s = step(s, { type: 'epoch-change', fromEpochId: 'e0', epochId: 'e1' }).state;
     expect(s.lastOutcome).toMatchObject({ turnId: 'turn-1', kind: 'cancelled' });
     expect(step(s, { type: 'response', turnId: 'turn-1', revision: 0, outcome: 'ready' }).dropped).toMatch(/late/);
     expect(step(s, { type: 'applied', turnId: 'turn-1', revision: 0 }).dropped).not.toBeNull();
@@ -58,13 +59,22 @@ describe('turn coordinator', () => {
 
   it('drops seals and speech starts from another epoch (late events after a cancel)', () => {
     let s = play([start, speech(4000, 'e0')]).state;
-    s = step(s, { type: 'epoch-change', epochId: 'e1' }).state; // e0 turn cancelled
+    s = step(s, { type: 'epoch-change', fromEpochId: 'e0', epochId: 'e1' }).state; // e0 turn cancelled
     expect(s.lastOutcome?.kind).toBe('cancelled');
     s = step(s, speech(8000, 'e1')).state;
     const late = step(s, seal(12_000, 'vad', 'e0'));
     expect(late.effects).toEqual([]);
     expect(late.dropped).toMatch(/epoch e0/);
     expect(step(play([start]).state, speech(100, 'old')).dropped).toMatch(/epoch old/);
+  });
+
+  it('ignores a queued epoch change from a stopped session (A) after session B started', () => {
+    let s = play([{ type: 'session-start', epochId: 'A-0' }, { type: 'session-stop' }]).state;
+    s = play([{ type: 'session-start', epochId: 'B-0' }, speech(4000, 'B-0'), seal(60_000, 'vad', 'B-0')], s).state;
+    const stale = step(s, { type: 'epoch-change', fromEpochId: 'A-0', epochId: 'A-1' });
+    expect(stale.dropped).toMatch(/stale epoch change/);
+    expect(stale.state).toEqual(s); // turn-2 keeps processing, epoch stays B-0
+    expect(s.epochId).toBe('B-0');
   });
 
   it('handles one turn at a time and drops late, foreign or stale responses', () => {
@@ -110,18 +120,19 @@ describe('PointerHistory / PointerRecorder', () => {
 
   it('keeps the version of each move as it happened and records layout after the pending move', () => {
     const h = new PointerHistory();
-    let underPointer = 'A';
-    const r = new PointerRecorder(h, () => underPointer);
+    const r = new PointerRecorder(h);
     r.pointer({ timeMs: 0, point: { x: 10, y: 5 }, elementId: 'A' }, 1);
     expect(r.pointer({ timeMs: 8, point: { x: 90, y: 5 }, elementId: 'A' }, 1)).toBe(true); // coalesced, flush scheduled
-    underPointer = 'B'; // the reflow put B under the unmoved pointer
-    r.layout(12, 2); // version changed before the animation frame ran
-    expect(h.all().map(s => [s.kind, s.point?.x, s.sceneVersion, s.elementId])).toEqual([['enter', 10, 1, 'A'], ['move', 90, 1, 'A'], ['layout', 90, 2, 'B']]);
+    // The canvas moved right by 60 px: the unmoved pointer is now at canvas x=40 over B — taken from the live layout.
+    r.layout(12, 2, () => ({ point: { x: 40, y: 5 }, elementId: 'B' }));
+    expect(h.all().map(s => [s.kind, s.point?.x, s.sceneVersion, s.elementId])).toEqual([['enter', 10, 1, 'A'], ['move', 90, 1, 'A'], ['layout', 40, 2, 'B']]);
+    r.layout(20, 3, () => null); // reflow moved the canvas away from the pointer
+    expect(h.all().pop()).toMatchObject({ kind: 'layout', point: null, elementId: null });
   });
 
   it('drops an event older than a pending coalesced move', () => {
     const h = new PointerHistory();
-    const r = new PointerRecorder(h, () => 'A');
+    const r = new PointerRecorder(h);
     r.pointer({ timeMs: 100, point: { x: 10, y: 0 }, elementId: 'A' }, 1);
     r.pointer({ timeMs: 110, point: { x: 90, y: 0 }, elementId: 'A' }, 1);
     r.pointer({ timeMs: 105, point: { x: 20, y: 0 }, elementId: 'A' }, 1);
@@ -155,6 +166,9 @@ describe('trace export', () => {
     expect(text).toMatch(/c1/);
     const cert = 'f'.repeat(32);
     expect(JSON.stringify(buildTrace({ ...base, extra: { note: `appCertificate=${cert}`, other: `customer_secret: ${cert}` } }, { exportedAt: 'now', includeAudio: false, includeFullPointer: false }))).not.toContain(cert);
+    const cookies = JSON.stringify(buildTrace({ ...base, extra: { headers: 'Cookie: preference=light; sid=demo-marker\nAccept: */*', set: 'Set-Cookie: sid=demo-marker; Path=/' } }, { exportedAt: 'now', includeAudio: false, includeFullPointer: false }));
+    expect(cookies).not.toContain('demo-marker');
+    expect(cookies).toContain('Accept');
   });
 
   it('never alters audio bytes and only exports them on request', () => {

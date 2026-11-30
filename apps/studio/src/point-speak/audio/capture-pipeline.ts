@@ -5,7 +5,7 @@ import { PcmRingBuffer } from './ring-buffer.ts';
 import { ClockMapper } from './clock-map.ts';
 import { DEFAULT_VAD_CONFIG, EnergyVad, type VadConfig, type VadEvent } from './vad.ts';
 
-export type PipelineEvent = (VadEvent & { epochId: string }) | { type: 'epoch-change'; epochId: string; reason: string; atFrame: number };
+export type PipelineEvent = (VadEvent & { epochId: string }) | { type: 'epoch-change'; fromEpochId: string; epochId: string; reason: string; atFrame: number };
 
 export class CapturePipeline {
   readonly ring: PcmRingBuffer;
@@ -47,10 +47,11 @@ export class CapturePipeline {
   }
 
   private newEpoch(reason: string, atFrame: number): PipelineEvent {
+    const fromEpochId = this.clock.epochId;
     this.ring.reset();
     this.vad = new EnergyVad(this.vadConfig);
     const epochId = this.clock.invalidate();
-    return { type: 'epoch-change', epochId, reason, atFrame };
+    return { type: 'epoch-change', fromEpochId, epochId, reason, atFrame };
   }
 
   /** Copies [from, to) clipped to what the buffer still holds; reports the clipping instead of hiding it. */

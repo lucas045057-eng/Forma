@@ -37,12 +37,15 @@ const SENSITIVE_VALUE = /\b(007[A-Za-z0-9+/=]{40,}|pst1\.[A-Za-z0-9_-]+\.[A-Za-z
 // key=value / "key": "value" pairs inside free text (query strings, logged headers, non-JSON bodies).
 const SENSITIVE_PAIR = /(["']?[A-Za-z_-]*(?:token|secret|password|authorization|api[_-]?key|certificate|credential|signature|cookie)["']?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;&}]+)/gi;
 
+// A Cookie / Set-Cookie header value holds several pairs separated by ';' — mask the whole value up to the line end.
+const COOKIE_HEADER = /((?:set-)?cookie["']?\s*:\s*)("[^"]*"|[^\r\n]*)/gi;
+
 function redactString(value: string): unknown {
   const trimmed = value.trim();
   if ((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
     try { return JSON.stringify(redactForExport(JSON.parse(trimmed))); } catch { /* not JSON: fall through */ }
   }
-  return value.replace(SENSITIVE_VALUE, '[REDACTED]').replace(SENSITIVE_PAIR, '$1[REDACTED]');
+  return value.replace(COOKIE_HEADER, '$1[REDACTED]').replace(SENSITIVE_VALUE, '[REDACTED]').replace(SENSITIVE_PAIR, '$1[REDACTED]');
 }
 
 /** Deep copy with sensitive keys dropped and token-shaped strings masked (including inside stringified JSON). */

@@ -38,11 +38,12 @@ export type TurnEvent =
   | { type: 'session-start'; epochId: string }
   | { type: 'session-stop' }
   | { type: 'speech-start'; frame: number; timeMs: number; epochId: string }
-  /** `lastVoicedFrame` is the VAD's last voiced frame (also for a manual seal); without it the seal frame is used. */
-  | { type: 'seal'; frame: number; reason: SealReason; epochId: string; lastVoicedFrame?: number }
+  /** `lastVoicedFrame` is the VAD's last voiced frame — required for both reasons, so a manual 「说完」 is measured the same way. */
+  | { type: 'seal'; frame: number; reason: SealReason; epochId: string; lastVoicedFrame: number }
   /** Periodic while capturing; `lastVoicedFrame` from the VAD. */
   | { type: 'tick'; frame: number; epochId: string; lastVoicedFrame: number }
-  | { type: 'epoch-change'; epochId: string }
+  /** `fromEpochId` is the epoch being replaced; an event that does not replace the current epoch is stale and ignored. */
+  | { type: 'epoch-change'; fromEpochId: string; epochId: string }
   | { type: 'response'; turnId: string; revision: number; outcome: 'ready' | 'clarify' | 'unresolved' | 'failed'; message?: string }
   | { type: 'confirmed'; turnId: string; revision: number }
   | { type: 'applied'; turnId: string; revision: number; message?: string }
@@ -90,7 +91,7 @@ export function reduceTurn(state: TurnState, event: TurnEvent, config: TurnConfi
       if (state.phase !== 'capturing' || !state.turn) return keep(state, state.phase === 'listening' ? 'nothing to seal (no speech detected)' : `already sealed or not capturing (${state.phase})`);
       if (event.epochId !== state.turn.epochId) return keep(state, `seal from epoch ${event.epochId}, turn is in ${state.turn.epochId}`);
       if (event.frame <= state.turn.startFrame) return keep(state, 'seal precedes this turn\'s speech start');
-      const voicedEnd = Math.min(event.frame, event.lastVoicedFrame ?? event.frame);
+      const voicedEnd = Math.min(event.frame, Math.max(state.turn.startFrame, event.lastVoicedFrame));
       if (ms(voicedEnd - state.turn.startFrame, config) > config.maxTurnMs) return ok(done(state, 'cancelled', tooLong(config)));
       const turn = { ...state.turn, sealedFrame: event.frame, sealReason: event.reason };
       const fromFrame = Math.max(0, turn.startFrame - frames(config.preRollMs, config));
@@ -100,6 +101,7 @@ export function reduceTurn(state: TurnState, event: TurnEvent, config: TurnConfi
       return ok({ ...state, phase: 'processing', turn }, [{ type: 'submit', turnId: turn.turnId, revision: turn.revision, epochId: turn.epochId, fromFrame, toFrame, sealReason: event.reason }]);
     }
     case 'epoch-change': {
+      if (event.fromEpochId !== state.epochId) return keep(state, `stale epoch change ${event.fromEpochId}→${event.epochId} (current ${state.epochId})`);
       const next = { ...state, epochId: event.epochId };
       // §5.2: any unfinished turn (capturing, awaiting the response, or awaiting clarification) is invalidated.
       if (state.turn) return ok(done(next, 'cancelled', '音频时钟变化（设备切换/挂起/断帧），请重说'));
