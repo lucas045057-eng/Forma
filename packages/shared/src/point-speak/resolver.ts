@@ -1,0 +1,168 @@
+// The single pure binding function shared by the live server and offline replay (TechStack v1.1 §8.1).
+import type { Binding, Mention, PointerSample, ScenePoint, SceneSnapshot, Target } from '../deixis.ts';
+
+export interface ResolveConfig {
+  mode: 'instant' | 'bounded-lookback';
+  /** How far back bounded-lookback searches when the onset itself has no target. */
+  lookbackMs: number;
+  /** Used when a mention carries no uncertainty of its own. */
+  defaultUncertaintyMs: number;
+  /** Share of the onset window the centre element must hold when another element is also in the window. */
+  dominance: number;
+  /** bounded-lookback: an element entered less than this before the onset is "just arrived" … */
+  recentEntryMs: number;
+  /** … and a previous element held at least this long inside the lookback window conflicts with it. */
+  minDwellMs: number;
+  /** A location whose pointer moved further than this inside the onset window is ambiguous. */
+  locationSpreadPx: number;
+  configVersion: string;
+}
+
+export const DEFAULT_RESOLVE_CONFIG: ResolveConfig = {
+  mode: 'bounded-lookback', lookbackMs: 1500, defaultUncertaintyMs: 50, dominance: 0.6,
+  recentEntryMs: 250, minDwellMs: 80, locationSpreadPx: 120, configVersion: 'v1',
+};
+
+interface Segment { start: number; end: number; elementId: string | null; point: ScenePoint | null; seq: number }
+
+/** Piecewise-constant pointer state over [from, to], including the state already in effect at `from`. */
+function segments(samples: readonly PointerSample[], from: number, to: number): Segment[] {
+  const out: Segment[] = [];
+  for (let i = 0; i < samples.length; i++) {
+    const s = samples[i];
+    const start = Math.max(s.timeMs, from);
+    const end = Math.min(i + 1 < samples.length ? samples[i + 1].timeMs : Infinity, to);
+    if (end > start) out.push({ start, end, elementId: s.elementId, point: s.point, seq: s.seq });
+  }
+  return out;
+}
+
+function stateAt(samples: readonly PointerSample[], t: number): PointerSample | null {
+  let found: PointerSample | null = null;
+  for (const s of samples) { if (s.timeMs <= t) found = s; else break; }
+  return found;
+}
+
+function coverage(segs: readonly Segment[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const s of segs) if (s.elementId) out.set(s.elementId, (out.get(s.elementId) ?? 0) + (s.end - s.start));
+  return out;
+}
+
+/** When the pointer most recently entered `elementId` at or before t (start of the uninterrupted stay). */
+function entryTime(samples: readonly PointerSample[], t: number, elementId: string): number {
+  let entry = -Infinity;
+  for (const s of samples) {
+    if (s.timeMs > t) break;
+    if (s.elementId !== elementId) entry = -Infinity;
+    else if (entry === -Infinity) entry = s.timeMs;
+  }
+  return entry;
+}
+
+const element = (elementId: string): Target => ({ kind: 'element', elementId });
+const location = (point: ScenePoint): Target => ({ kind: 'location', point });
+const distance = (a: ScenePoint, b: ScenePoint) => Math.hypot(a.x - b.x, a.y - b.y);
+const ranked = (cov: Map<string, number>) => [...cov.entries()].sort((a, b) => b[1] - a[1]);
+
+function resolveEntity(m: Mention, t: number, u: number, samples: readonly PointerSample[], scene: SceneSnapshot, config: ResolveConfig): Binding {
+  const known = new Set(scene.elements.map(e => e.id));
+  const windowSegs = segments(samples, t - u, t + u).filter(s => !s.elementId || known.has(s.elementId));
+  const seqs = windowSegs.map(s => s.seq);
+  const cov = coverage(windowSegs);
+  const total = Math.max(2 * u, 1e-9);
+  const centre = stateAt(samples, t);
+  const centreId = centre?.elementId && known.has(centre.elementId) ? centre.elementId : null;
+
+  if (centreId) {
+    const share = u > 0 ? (cov.get(centreId) ?? 0) / total : 1;
+    const others = ranked(cov).filter(([id]) => id !== centreId);
+    if (others.length > 0 && share < config.dominance) {
+      return { mentionId: m.id, status: 'ambiguous', alternatives: [element(centreId), ...others.map(([id]) => element(id))], evidenceSeqs: seqs, score: share,
+        reason: `onset window ±${Math.round(u)} ms spans ${[centreId, ...others.map(([id]) => id)].join(', ')}; ${centreId} holds ${(share * 100).toFixed(0)}% (< ${config.dominance * 100}%)` };
+    }
+    if (config.mode === 'bounded-lookback') {
+      const entry = entryTime(samples, t, centreId);
+      if (t - entry < config.recentEntryMs) {
+        const before = coverage(segments(samples, t - config.lookbackMs, entry)).entries();
+        const rivals = [...before].filter(([id, ms]) => id !== centreId && known.has(id) && ms >= config.minDwellMs);
+        if (rivals.length > 0) {
+          return { mentionId: m.id, status: 'ambiguous', alternatives: [element(centreId), ...rivals.map(([id]) => element(id))], evidenceSeqs: seqs,
+            reason: `${centreId} entered only ${Math.round(t - entry)} ms before the onset (< ${config.recentEntryMs} ms) after dwelling on ${rivals.map(([id, ms]) => `${id} ${Math.round(ms)} ms`).join(', ')}` };
+        }
+      }
+    }
+    return { mentionId: m.id, status: 'resolved', target: element(centreId), alternatives: [], evidenceSeqs: [centre!.seq, ...seqs], score: share,
+      margin: others.length ? share - (others[0][1] / total) : share, reason: `pointer on ${centreId} at the onset` };
+  }
+
+  // No element exactly at the onset: an element inside the onset window is still a direct (uncertain) hit.
+  const inWindow = ranked(cov);
+  if (inWindow.length === 1) {
+    return { mentionId: m.id, status: 'resolved', target: element(inWindow[0][0]), alternatives: [], evidenceSeqs: seqs, score: inWindow[0][1] / total,
+      reason: `onset centre is off-element; ${inWindow[0][0]} is the only element inside ±${Math.round(u)} ms` };
+  }
+  if (inWindow.length > 1) {
+    return { mentionId: m.id, status: 'ambiguous', alternatives: inWindow.map(([id]) => element(id)), evidenceSeqs: seqs,
+      reason: `onset centre is off-element; window spans ${inWindow.map(([id]) => id).join(', ')}` };
+  }
+  if (config.mode === 'instant') {
+    return { mentionId: m.id, status: 'unresolved', alternatives: [], evidenceSeqs: seqs, reason: centre ? 'pointer was not on an element at the onset' : 'no pointer sample before the onset' };
+  }
+  const lookSegs = segments(samples, t - config.lookbackMs, t + u).filter(s => s.elementId && known.has(s.elementId));
+  const recent = ranked(coverage(lookSegs));
+  const dwelt = recent.filter(([, ms]) => ms >= config.minDwellMs);
+  const pick = dwelt.length === 1 ? dwelt[0] : dwelt.length === 0 && recent.length === 1 ? recent[0] : null;
+  const lookSeqs = lookSegs.map(s => s.seq);
+  if (pick) {
+    return { mentionId: m.id, status: 'resolved', target: element(pick[0]), alternatives: [], evidenceSeqs: lookSeqs, score: pick[1],
+      reason: `no target at the onset; ${pick[0]} ${dwelt.length ? `dwelt ${Math.round(pick[1])} ms` : `was the only element passed`} within the ${config.lookbackMs} ms lookback` };
+  }
+  if (recent.length > 1) {
+    const candidates = dwelt.length > 1 ? dwelt : recent;
+    return { mentionId: m.id, status: 'ambiguous', alternatives: candidates.map(([id]) => element(id)), evidenceSeqs: lookSeqs,
+      reason: `no target at the onset; lookback has competing ${candidates.map(([id, ms]) => `${id} ${Math.round(ms)} ms`).join(', ')}` };
+  }
+  return { mentionId: m.id, status: 'unresolved', alternatives: [], evidenceSeqs: lookSeqs, reason: `no element at the onset or within the ${config.lookbackMs} ms lookback` };
+}
+
+function resolveLocation(m: Mention, t: number, u: number, samples: readonly PointerSample[], config: ResolveConfig): Binding {
+  const centre = stateAt(samples, t);
+  const windowSegs = segments(samples, t - u, t + u);
+  const seqs = windowSegs.map(s => s.seq);
+  if (centre?.point) {
+    const points = windowSegs.map(s => s.point).filter((p): p is ScenePoint => p !== null);
+    const spread = Math.max(0, ...points.map(p => distance(p, centre.point!)));
+    if (spread <= config.locationSpreadPx) {
+      return { mentionId: m.id, status: 'resolved', target: location(centre.point), alternatives: [], evidenceSeqs: [centre.seq, ...seqs],
+        reason: `pointer at (${Math.round(centre.point.x)}, ${Math.round(centre.point.y)}) at the onset; moved ≤ ${Math.round(spread)} px within ±${Math.round(u)} ms` };
+    }
+    const first = points[0], last = points[points.length - 1];
+    const alternatives = [first, centre.point, last].filter((p, i, all) => all.findIndex(q => distance(p, q) < 1) === i).map(location);
+    return { mentionId: m.id, status: 'ambiguous', alternatives, evidenceSeqs: seqs,
+      reason: `pointer moved ${Math.round(spread)} px (> ${config.locationSpreadPx} px) within the onset window ±${Math.round(u)} ms` };
+  }
+  if (config.mode === 'bounded-lookback') {
+    const back = segments(samples, t - config.lookbackMs, t).filter(s => s.point);
+    const lastSeg = back[back.length - 1];
+    if (lastSeg?.point) {
+      return { mentionId: m.id, status: 'resolved', target: location(lastSeg.point), alternatives: [], evidenceSeqs: [lastSeg.seq],
+        reason: `pointer outside the canvas at the onset; last in-canvas point ${Math.round(t - lastSeg.end)} ms earlier within the lookback` };
+    }
+  }
+  return { mentionId: m.id, status: 'unresolved', alternatives: [], evidenceSeqs: seqs, reason: 'no in-canvas pointer position at the onset' };
+}
+
+/**
+ * Binds every mention independently (the same element may be referenced repeatedly, A→B→A). Only samples of the
+ * scene's current version are used; older-version trajectories never drive edits of a newer scene.
+ */
+export function resolveMentions(mentions: readonly Mention[], history: readonly PointerSample[], scene: SceneSnapshot, config: ResolveConfig = DEFAULT_RESOLVE_CONFIG): Binding[] {
+  const samples = history.filter(s => s.sceneVersion === scene.version).sort((a, b) => a.timeMs - b.timeMs || a.seq - b.seq);
+  return mentions.map(m => {
+    if (m.startTimeMs == null) return { mentionId: m.id, status: 'unresolved', alternatives: [], evidenceSeqs: [], reason: 'word time missing for this mention' } satisfies Binding;
+    if (samples.length === 0) return { mentionId: m.id, status: 'unresolved', alternatives: [], evidenceSeqs: [], reason: `no pointer samples for scene version ${scene.version}` } satisfies Binding;
+    const u = m.uncertaintyMs ?? config.defaultUncertaintyMs;
+    return m.role === 'ENTITY' ? resolveEntity(m, m.startTimeMs, u, samples, scene, config) : resolveLocation(m, m.startTimeMs, u, samples, config);
+  });
+}

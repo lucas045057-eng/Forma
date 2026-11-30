@@ -11,7 +11,7 @@
 - **产出**：盘点真实可用凭据边界；完成 Agora Token/REST/生命周期、`gemini-3.5-transcribe`（16kHz vs 24kHz 词级偏移、单字切分、UTF-8 字节下标）与意图候选实测；锁定**路径 II（`local-16k-sidecar`）**、消灭后台静音僵尸 MLLM Agent、确立「确定性中文指代规则优先 + 兼容端点兜底」；归档 5 条一手官方文档核查与 AI 纠错原稿（`ai-factchecks.md`）。
 - **门禁**：`node --check scripts/point-speak/probe.mjs && pnpm test:probe:point-speak`（15/15 离线回归通过，含参数报错零密钥回显、`leave` 否定句拦截、`--only=agora` 凭据检查）；全量归档文件敏感值扫描命中为 0。
 
-### [ ] T02 共享契约、确定性意图规则与纯函数对齐闭环
+### [~] T02 共享契约、确定性意图规则与纯函数对齐闭环
 - **文件**：`packages/shared/package.json`（子路径导出）、`packages/shared/src/deixis.ts`（契约与运行时校验）、`packages/shared/src/point-speak/{mentions,intent-rules,resolver,plan,apply}.ts` 及 `*.test.ts`。
 - **产出**：
   - `PointerSample` 强约束（画布内即使 `elementId !== null` 也必须带有效 `point`）；
