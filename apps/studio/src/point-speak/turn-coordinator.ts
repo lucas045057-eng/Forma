@@ -38,9 +38,10 @@ export type TurnEvent =
   | { type: 'session-start'; epochId: string }
   | { type: 'session-stop' }
   | { type: 'speech-start'; frame: number; timeMs: number; epochId: string }
-  /** `lastVoicedFrame` comes from the VAD; a manual seal ends at `frame`. */
+  /** `lastVoicedFrame` is the VAD's last voiced frame (also for a manual seal); without it the seal frame is used. */
   | { type: 'seal'; frame: number; reason: SealReason; epochId: string; lastVoicedFrame?: number }
-  | { type: 'tick'; frame: number; epochId: string }
+  /** Periodic while capturing; `lastVoicedFrame` from the VAD. */
+  | { type: 'tick'; frame: number; epochId: string; lastVoicedFrame: number }
   | { type: 'epoch-change'; epochId: string }
   | { type: 'response'; turnId: string; revision: number; outcome: 'ready' | 'clarify' | 'unresolved' | 'failed'; message?: string }
   | { type: 'confirmed'; turnId: string; revision: number }
@@ -49,7 +50,7 @@ export type TurnEvent =
   | { type: 'cancel'; message?: string }
   | { type: 'clarify-timeout'; turnId: string };
 
-/** Audio range to upload: speech start minus pre-roll to the last voiced frame plus post-roll (§9.3). */
+/** Audio range to upload: speech start − pre-roll … last voiced frame + post-roll (§9.3). Read it once the ring holds `toFrame`. */
 export type TurnEffect = { type: 'submit'; turnId: string; revision: number; epochId: string; fromFrame: number; toFrame: number; sealReason: SealReason };
 
 export interface TurnStep { state: TurnState; effects: TurnEffect[]; dropped: string | null }
@@ -64,6 +65,7 @@ const matches = (state: TurnState, turnId: string, revision?: number) =>
   state.turn !== null && state.turn.turnId === turnId && (revision === undefined || state.turn.revision === revision);
 const ms = (frames: number, config: TurnConfig) => (frames / config.sampleRate) * 1000;
 const frames = (millis: number, config: TurnConfig) => Math.round((millis * config.sampleRate) / 1000);
+const tooLong = (config: TurnConfig) => `超过 ${config.maxTurnMs / 1000} 秒，请缩短后重说`;
 
 export function reduceTurn(state: TurnState, event: TurnEvent, config: TurnConfig): TurnStep {
   switch (event.type) {
@@ -79,25 +81,28 @@ export function reduceTurn(state: TurnState, event: TurnEvent, config: TurnConfi
       return ok({ ...state, phase: 'capturing', counter, turn });
     }
     case 'tick':
-      // Maximum duration: cancel and ask to repeat instead of submitting a truncated utterance.
+      // Maximum duration counts voiced speech (start … last voiced frame), the same rule a seal uses, so a tick and
+      // a seal racing each other reach the same decision, and trailing silence while the VAD waits never counts.
       if (state.phase !== 'capturing' || !state.turn || event.epochId !== state.turn.epochId) return keep(state, 'no capturing turn');
-      if (ms(event.frame - state.turn.startFrame, config) < config.maxTurnMs) return keep(state, 'within limit');
-      return ok(done(state, 'cancelled', `超过 ${config.maxTurnMs / 1000} 秒，请缩短后重说`));
+      if (ms(event.lastVoicedFrame - state.turn.startFrame, config) <= config.maxTurnMs) return keep(state, 'within limit');
+      return ok(done(state, 'cancelled', tooLong(config)));
     case 'seal': {
       if (state.phase !== 'capturing' || !state.turn) return keep(state, state.phase === 'listening' ? 'nothing to seal (no speech detected)' : `already sealed or not capturing (${state.phase})`);
       if (event.epochId !== state.turn.epochId) return keep(state, `seal from epoch ${event.epochId}, turn is in ${state.turn.epochId}`);
       if (event.frame <= state.turn.startFrame) return keep(state, 'seal precedes this turn\'s speech start');
-      if (ms(event.frame - state.turn.startFrame, config) > config.maxTurnMs + config.postRollMs + 1000) return ok(done(state, 'cancelled', `超过 ${config.maxTurnMs / 1000} 秒，请缩短后重说`));
+      const voicedEnd = Math.min(event.frame, event.lastVoicedFrame ?? event.frame);
+      if (ms(voicedEnd - state.turn.startFrame, config) > config.maxTurnMs) return ok(done(state, 'cancelled', tooLong(config)));
       const turn = { ...state.turn, sealedFrame: event.frame, sealReason: event.reason };
       const fromFrame = Math.max(0, turn.startFrame - frames(config.preRollMs, config));
-      const voicedEnd = event.reason === 'vad' && event.lastVoicedFrame !== undefined ? event.lastVoicedFrame : event.frame;
-      const toFrame = Math.min(event.frame, voicedEnd + frames(config.postRollMs, config));
+      // Post-roll always follows the last voiced frame. After a manual 「说完」 those frames may not be captured yet:
+      // the caller waits until the ring buffer holds `toFrame` (at most postRollMs) before reading the clip.
+      const toFrame = voicedEnd + frames(config.postRollMs, config);
       return ok({ ...state, phase: 'processing', turn }, [{ type: 'submit', turnId: turn.turnId, revision: turn.revision, epochId: turn.epochId, fromFrame, toFrame, sealReason: event.reason }]);
     }
     case 'epoch-change': {
       const next = { ...state, epochId: event.epochId };
-      // Only a turn still capturing audio is invalidated; a sealed turn already owns its uploaded audio.
-      if (state.phase === 'capturing' && state.turn) return ok(done(next, 'cancelled', '音频时钟变化（设备切换/挂起/断帧），请重说'));
+      // §5.2: any unfinished turn (capturing, awaiting the response, or awaiting clarification) is invalidated.
+      if (state.turn) return ok(done(next, 'cancelled', '音频时钟变化（设备切换/挂起/断帧），请重说'));
       return ok(next);
     }
     case 'response':

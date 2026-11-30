@@ -32,10 +32,15 @@ describe('capture worklet framing', () => {
     expect(posted[0].samples.length).toBe(1024); // partial block shipped at the gap
     expect(posted[1].startFrame).toBe(5824);
     for (const b of posted) expect(b.samples[0]).toBeCloseTo(b.startFrame / 1e6, 9); // sample value encodes its frame
-    const pipeline = new CapturePipeline(48_000);
+    const pipeline = new CapturePipeline(48_000, { epochPrefix: 'p' });
     const events = posted.flatMap(b => pipeline.push(b.samples, b.startFrame));
     expect(events.filter(e => e.type === 'epoch-change')).toHaveLength(1);
-    expect(pipeline.epochId).toBe('epoch-1');
+    expect(pipeline.epochId).toBe('p-1');
+  });
+
+  it('gives every capture session its own epoch ids, so a stopped session cannot match the next one', () => {
+    const a = new CapturePipeline(48_000), b = new CapturePipeline(48_000);
+    expect(a.epochId).not.toBe(b.epochId);
   });
 });
 

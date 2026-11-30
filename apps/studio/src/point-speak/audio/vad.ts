@@ -37,6 +37,8 @@ export class EnergyVad {
   }
 
   get speaking(): boolean { return this.inSpeech; }
+  /** Frame just after the last voiced 10 ms frame of the current/last utterance. */
+  get lastVoicedFrame(): number { return this.lastVoicedEnd; }
 
   /** Feed consecutive blocks (startFrame = absolute frame of block[0]). */
   process(block: Float32Array, startFrame: number): VadEvent[] {

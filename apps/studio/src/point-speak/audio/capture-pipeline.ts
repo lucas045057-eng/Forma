@@ -14,14 +14,19 @@ export class CapturePipeline {
   private readonly vadConfig: VadConfig;
   discontinuities = 0;
 
-  constructor(readonly sampleRate: number, options: { bufferSeconds?: number; vad?: Partial<Omit<VadConfig, 'sampleRate'>> } = {}) {
+  /**
+   * `epochPrefix` must be unique per capture session (default: random), so a late event from a stopped session can
+   * never match an epoch of the next session even though both AudioContexts count frames from zero.
+   */
+  constructor(readonly sampleRate: number, options: { bufferSeconds?: number; vad?: Partial<Omit<VadConfig, 'sampleRate'>>; epochPrefix?: string } = {}) {
     this.ring = new PcmRingBuffer(sampleRate, options.bufferSeconds ?? 20);
-    this.clock = new ClockMapper(sampleRate);
+    this.clock = new ClockMapper(sampleRate, 64, options.epochPrefix ?? `epoch-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
     this.vadConfig = { ...DEFAULT_VAD_CONFIG, ...options.vad, sampleRate };
     this.vad = new EnergyVad(this.vadConfig);
   }
 
   get epochId(): string { return this.clock.epochId; }
+  get lastVoicedFrame(): number { return this.vad.lastVoicedFrame; }
 
   /** Feeds one capture block. Returns VAD events tagged with the epoch they belong to, plus any epoch change. */
   push(samples: Float32Array, startFrame: number): PipelineEvent[] {

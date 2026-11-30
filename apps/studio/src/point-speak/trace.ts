@@ -35,7 +35,7 @@ export interface TraceOptions {
 const SENSITIVE_KEY = /(token|secret|password|authorization|api[_-]?key|certificate|credential|signature|cookie)/i;
 const SENSITIVE_VALUE = /\b(007[A-Za-z0-9+/=]{40,}|pst1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|AIza[0-9A-Za-z_-]{20,}|AQ\.[0-9A-Za-z_-]{20,}|sk-[0-9A-Za-z_-]{20,}|(?:Bearer|Basic)\s+[A-Za-z0-9+/=._-]{8,})/g;
 // key=value / "key": "value" pairs inside free text (query strings, logged headers, non-JSON bodies).
-const SENSITIVE_PAIR = /(["']?[A-Za-z_-]*(?:token|secret|password|authorization|api[_-]?key|signature)["']?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;&}]+)/gi;
+const SENSITIVE_PAIR = /(["']?[A-Za-z_-]*(?:token|secret|password|authorization|api[_-]?key|certificate|credential|signature|cookie)["']?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;&}]+)/gi;
 
 function redactString(value: string): unknown {
   const trimmed = value.trim();
@@ -57,19 +57,20 @@ export function redactForExport(value: unknown): unknown {
   return value;
 }
 
-export type ExportedTrace = Record<string, unknown> & { pointerScope: 'full-retained-history' | 'turn-window'; audioWavBase64: string | null; audioIncluded: boolean };
+export type ExportedTrace = Record<string, unknown> & { pointerScope: 'full-retained-history' | 'turn-window' | 'none'; audioWavBase64: string | null; audioIncluded: boolean };
 
 export function buildTrace(input: TraceInput, options: TraceOptions): ExportedTrace {
   // Audio is binary data, not text: it is kept out of the redaction pass (masking could corrupt a valid WAV)
   // and attached afterwards only when explicitly requested.
   const { audioWavBase64, pointer, ...rest } = input;
   const window = input.turnWindowMs;
-  const exportedPointer = options.includeFullPointer || !window ? pointer : pointer.filter((s, i) => s.timeMs >= window.from && s.timeMs <= window.to
+  // Without an explicit opt-in only the turn window is exported; with no window known, nothing is.
+  const exportedPointer = options.includeFullPointer ? pointer : !window ? [] : pointer.filter((s, i) => s.timeMs >= window.from && s.timeMs <= window.to
     || (s.timeMs < window.from && (pointer[i + 1]?.timeMs ?? Infinity) > window.from)); // keep the state in effect at the window start
   const redacted = redactForExport({ schema: 'point-speak-trace/v1', exportedAt: options.exportedAt, ...rest, pointer: exportedPointer }) as Record<string, unknown>;
   return {
     ...redacted,
-    pointerScope: options.includeFullPointer || !window ? 'full-retained-history' : 'turn-window',
+    pointerScope: options.includeFullPointer ? 'full-retained-history' : window ? 'turn-window' : 'none',
     audioWavBase64: options.includeAudio ? audioWavBase64 ?? null : null,
     audioIncluded: options.includeAudio && Boolean(audioWavBase64),
   };

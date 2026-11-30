@@ -30,7 +30,7 @@
 | ② Agora 用户转录字段与词时间可行性 | 对照官方 Toolkit 规范与 [S3]：`TranscriptHelperMode.WORD`（`words[].start_ms` + PTS）仅针对远端 **Agent TTS 下行音频**做卡拉 OK 高亮；`user.transcription` 只含整句/增量文本与消息状态，**不含用户语音词级声学偏移**（见 [`ai-factchecks.md`](./ai-factchecks.md) FC-03） | — |
 | ③ 单位、时钟原点与 `leave` 幂等规则 | `gemini-3.5-transcribe` 的 `start_offset/end_offset` 为秒字符串（如 `"0.800s"`），严格相对**上传 WAV 起点**；Agora `leave` 首次返回 200，重复调用返回 HTTP 400 `ErrConflict`（`reason: "Conflict: The task is already in the process of shutting down."`） | — |
 | ④ 词时间接口与中文切分契约 | `POST /v1beta/interactions`（`models/gemini-3.5-transcribe`，`verbatim + word`，`cmn-Hans-CN`，内联 16kHz base64 WAV）中文**按单字切分**（「这」「个」分拆，「这里。」拆为「这」「里。」）；`start_index/end_index` 实测为 **UTF-8 字节下标**（6/6 次转录逐字字节解码精确还原原文且单调无重叠） | 真人中文口音、连读与快说切分在 M4 实测 |
-| ⑤ 声学偏移与采样率验证 | 800 ms 前导静音后的首字在 6/6 次转录中均精确返回 `0.800s`；16 kHz 单声道 PCM16 与 24 kHz 原生采样率在所有指代首字「这」的**起始偏移上 100% 一致**，体积缩小 1/3 | T03 已实测（synthetic，[browser-audio-check.md](./browser-audio-check.md)）：4 次运行映射不确定度 9.8–11.2 ms，斜率偏差 ≤ 4.5×10⁻⁵；`captureOffsetMs` 未测，保持 `null` |
+| ⑤ 声学偏移与采样率验证 | 800 ms 前导静音后的首字在 6/6 次转录中均精确返回 `0.800s`；16 kHz 单声道 PCM16 与 24 kHz 原生采样率在所有指代首字「这」的**起始偏移上 100% 一致**，体积缩小 1/3 | T03 已实测（synthetic，[browser-audio-check.md](./browser-audio-check.md)）：4 次运行映射不确定度 9.8–11.2 ms，斜率偏差约 4.5×10⁻⁵ 以内；`captureOffsetMs` 未测，由实现固定为 `null`（运行 JSON 未导出该字段） |
 | ⑥ 耗时、音轨共享与 VAD 风险 | 7.25 s 合成音频单次词时间转写耗时 `2939–3737 ms`（观察量化粒度 `100 ms`） | T03 已实测（synthetic，[browser-audio-check.md](./browser-audio-check.md)）：共享轨道 4/4 正常加入、发布与释放，仅 1 次 `getUserMedia`，起播后无全零块；句间 500 ms 停顿未被 600 ms VAD 切开；2/4 次在起播静音段出现一次帧跳变并被识别为新 epoch，语音期间无跳变。真人停顿表现待最终验收 |
 
 ## 2. 合成录音偏移与 16kHz 重采样对照（R1，`synthetic`）

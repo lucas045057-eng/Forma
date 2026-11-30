@@ -25,6 +25,9 @@ export class PointerHistory {
    * Records an observation; returns the stored sample, or null when it is a redundant leave or arrived out of order.
    * An out-of-order event is dropped rather than re-timed: re-timing it would let an older hit overwrite a newer one.
    */
+  /** Counts an event dropped before reaching the history (e.g. older than a pending coalesced move). */
+  noteDroppedOutOfOrder(): void { this.droppedOutOfOrder += 1; }
+
   observe(o: PointerObservation, sceneVersion: number, layout = false): PointerSample | null {
     const inside = o.point !== null;
     const newest = this.samples[this.samples.length - 1];
@@ -71,10 +74,16 @@ export class PointerRecorder {
   private pending: { o: PointerObservation; version: number } | null = null;
   private lastTarget: string | null | undefined;
 
-  constructor(private readonly history: PointerHistory) {}
+  /**
+   * @param hitTest element id under a canvas point right now; used for layout samples, because after a reflow a
+   * different element may sit under the unmoved pointer.
+   */
+  constructor(private readonly history: PointerHistory, private readonly hitTest: (point: { x: number; y: number }) => string | null) {}
 
   /** Returns true when a coalesced move is now pending and the caller should schedule `flush`. */
   pointer(o: PointerObservation, version: number): boolean {
+    // An event older than the coalesced move it would replace is stale: drop it rather than move the pointer back.
+    if (this.pending && o.timeMs < this.pending.o.timeMs) { this.history.noteDroppedOutOfOrder(); return false; }
     const switched = o.elementId !== this.lastTarget;
     this.lastTarget = o.elementId;
     if (!switched) {
@@ -93,11 +102,13 @@ export class PointerRecorder {
     this.history.observe({ timeMs, point: null, elementId: null }, version);
   }
 
-  /** Layout changed: record the pointer's latest known state (after flushing) under the new version. */
+  /** Layout changed: record the pointer's latest position (after flushing) under the new version, re-hit-tested. */
   layout(timeMs: number, version: number): void {
     this.flush();
-    const last = this.history.all().pop();
-    this.history.observe({ timeMs, point: last?.point ?? null, elementId: last?.elementId ?? null }, version, true);
+    const point = this.history.all().pop()?.point ?? null;
+    const elementId = point ? this.hitTest(point) : null;
+    this.lastTarget = point ? elementId : undefined;
+    this.history.observe({ timeMs, point, elementId }, version, true);
   }
 
   flush(): void {
@@ -117,14 +128,20 @@ export interface TrackerOptions {
 
 /** Wires a canvas container to a PointerHistory. Returns a disposer. */
 export function attachPointerTracker(container: HTMLElement, options: TrackerOptions): () => void {
-  const recorder = new PointerRecorder(options.history);
+  const elementAt = (target: Element | null) => {
+    const hit = target?.closest('[data-el-id]') ?? null;
+    return hit && container.contains(hit) ? hit.getAttribute('data-el-id') : null;
+  };
+  const recorder = new PointerRecorder(options.history, point => {
+    const rect = container.getBoundingClientRect();
+    return elementAt(document.elementFromPoint(rect.left + point.x - container.scrollLeft, rect.top + point.y - container.scrollTop));
+  });
   let frame = 0;
   let hovered: string | null = null;
   const flush = () => { frame = 0; recorder.flush(); };
   const move = (e: PointerEvent) => {
     const rect = container.getBoundingClientRect();
-    const target = e.target instanceof Element ? e.target.closest('[data-el-id]') : null;
-    const elementId = target && container.contains(target) ? target.getAttribute('data-el-id') : null;
+    const elementId = elementAt(e.target instanceof Element ? e.target : null);
     if (elementId !== hovered) { hovered = elementId; options.onHover?.(hovered); }
     const point = { x: e.clientX - rect.left + container.scrollLeft, y: e.clientY - rect.top + container.scrollTop };
     if (recorder.pointer({ timeMs: e.timeStamp, point, elementId }, options.sceneVersion()) && !frame) frame = requestAnimationFrame(flush);

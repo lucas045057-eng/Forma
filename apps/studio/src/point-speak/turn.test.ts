@@ -27,17 +27,33 @@ describe('turn coordinator', () => {
     expect(state.phase).toBe('processing');
     expect(log[2].effects).toEqual([{ type: 'submit', turnId: 'turn-1', revision: 0, epochId: 'e0', fromFrame: 38_400, toFrame: 103_200, sealReason: 'vad' }]);
     expect(log[3].dropped).toMatch(/already sealed/);
-    // A manual seal ends where the user pressed 「说完」.
-    expect(play([start, speech(48_000), seal(100_000, 'manual')]).log[2].effects[0]).toMatchObject({ fromFrame: 38_400, toFrame: 100_000 });
+    // Without a VAD voiced frame a manual seal ends at the button press, plus post-roll.
+    expect(play([start, speech(48_000), seal(100_000, 'manual')]).log[2].effects[0]).toMatchObject({ fromFrame: 38_400, toFrame: 107_200 });
   });
 
-  it('cancels instead of submitting when speech exceeds 12 s', () => {
+  it('cancels instead of submitting when voiced speech exceeds 12 s — the same rule for tick and seal', () => {
     const capturing = play([start, speech(0)]).state;
-    expect(step(capturing, { type: 'tick', frame: 48_000 * 11, epochId: 'e0' }).dropped).toBe('within limit');
-    const over = step(capturing, { type: 'tick', frame: 578_176, epochId: 'e0' });
+    expect(step(capturing, { type: 'tick', frame: 48_000 * 11, epochId: 'e0', lastVoicedFrame: 48_000 * 11 }).dropped).toBe('within limit');
+    const over = step(capturing, { type: 'tick', frame: 578_176, epochId: 'e0', lastVoicedFrame: 578_176 });
     expect(over.effects).toEqual([]);
     expect(over.state).toMatchObject({ phase: 'listening', turn: null, lastOutcome: { kind: 'cancelled', message: expect.stringMatching(/重说/) } });
-    expect(step(capturing, seal(48_000 * 14, 'manual')).effects).toEqual([]); // a late manual seal cannot sneak it through
+    // Round-2 race: a manual seal at the same point must not submit 12.045 s either.
+    expect(step(capturing, seal(578_176, 'manual', 'e0', 578_176)).effects).toEqual([]);
+    // 11.5 s of speech followed by the VAD's 600 ms silence wait is within the limit for both paths.
+    expect(step(capturing, { type: 'tick', frame: 48_000 * 12.1, epochId: 'e0', lastVoicedFrame: 48_000 * 11.5 }).dropped).toBe('within limit');
+    expect(step(capturing, seal(48_000 * 12.1, 'vad', 'e0', 48_000 * 11.5)).effects).toHaveLength(1);
+  });
+
+  it('keeps the 150 ms post-roll after a manual 「说完」 (the caller waits for those frames)', () => {
+    expect(play([start, speech(48_000), seal(96_000, 'manual', 'e0', 96_000)]).log[2].effects[0]).toMatchObject({ fromFrame: 38_400, toFrame: 103_200 });
+  });
+
+  it('invalidates a sealed turn that is still waiting for its response when the clock epoch changes', () => {
+    let s = play([start, speech(), seal(100_000)]).state;
+    s = step(s, { type: 'epoch-change', epochId: 'e1' }).state;
+    expect(s.lastOutcome).toMatchObject({ turnId: 'turn-1', kind: 'cancelled' });
+    expect(step(s, { type: 'response', turnId: 'turn-1', revision: 0, outcome: 'ready' }).dropped).toMatch(/late/);
+    expect(step(s, { type: 'applied', turnId: 'turn-1', revision: 0 }).dropped).not.toBeNull();
   });
 
   it('drops seals and speech starts from another epoch (late events after a cancel)', () => {
@@ -94,11 +110,24 @@ describe('PointerHistory / PointerRecorder', () => {
 
   it('keeps the version of each move as it happened and records layout after the pending move', () => {
     const h = new PointerHistory();
-    const r = new PointerRecorder(h);
+    let underPointer = 'A';
+    const r = new PointerRecorder(h, () => underPointer);
     r.pointer({ timeMs: 0, point: { x: 10, y: 5 }, elementId: 'A' }, 1);
     expect(r.pointer({ timeMs: 8, point: { x: 90, y: 5 }, elementId: 'A' }, 1)).toBe(true); // coalesced, flush scheduled
+    underPointer = 'B'; // the reflow put B under the unmoved pointer
     r.layout(12, 2); // version changed before the animation frame ran
-    expect(h.all().map(s => [s.kind, s.point?.x, s.sceneVersion])).toEqual([['enter', 10, 1], ['move', 90, 1], ['layout', 90, 2]]);
+    expect(h.all().map(s => [s.kind, s.point?.x, s.sceneVersion, s.elementId])).toEqual([['enter', 10, 1, 'A'], ['move', 90, 1, 'A'], ['layout', 90, 2, 'B']]);
+  });
+
+  it('drops an event older than a pending coalesced move', () => {
+    const h = new PointerHistory();
+    const r = new PointerRecorder(h, () => 'A');
+    r.pointer({ timeMs: 100, point: { x: 10, y: 0 }, elementId: 'A' }, 1);
+    r.pointer({ timeMs: 110, point: { x: 90, y: 0 }, elementId: 'A' }, 1);
+    r.pointer({ timeMs: 105, point: { x: 20, y: 0 }, elementId: 'A' }, 1);
+    r.flush();
+    expect(h.all().map(s => s.point?.x)).toEqual([10, 90]);
+    expect(h.droppedOutOfOrder).toBe(1);
   });
 
   it('keeps a bounded window but the state in effect at the window start', () => {
@@ -124,6 +153,8 @@ describe('trace export', () => {
     const text = JSON.stringify(trace);
     expect(text).not.toMatch(/pst1\.|c2lnbmF0dXJl|AIza/);
     expect(text).toMatch(/c1/);
+    const cert = 'f'.repeat(32);
+    expect(JSON.stringify(buildTrace({ ...base, extra: { note: `appCertificate=${cert}`, other: `customer_secret: ${cert}` } }, { exportedAt: 'now', includeAudio: false, includeFullPointer: false }))).not.toContain(cert);
   });
 
   it('never alters audio bytes and only exports them on request', () => {
@@ -145,6 +176,9 @@ describe('trace export', () => {
     expect((scoped.pointer as Array<{ timeMs: number }>).map(s => s.timeMs)).toEqual([900, 1500]);
     expect(scoped.pointerScope).toBe('turn-window');
     expect((buildTrace(base, { exportedAt: 'now', includeAudio: false, includeFullPointer: true }).pointer as unknown[]).length).toBe(4);
+    const noWindow = buildTrace({ ...base, turnWindowMs: null }, { exportedAt: 'now', includeAudio: false, includeFullPointer: false });
+    expect(noWindow.pointer).toEqual([]);
+    expect(noWindow.pointerScope).toBe('none');
   });
 
   it('shows unknown uncertainty as unknown, not ±0', () => {
