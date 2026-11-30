@@ -1,6 +1,11 @@
 <!doctype html><html><body style="margin:0">
-<div id="c" style="position:absolute;left:60px;top:0;width:280px;height:100px;background:#eee">
-  <div data-el-id="A" style="position:absolute;left:0;top:0;width:60px;height:100px;background:#fcc"></div>
-  <div data-el-id="B" style="position:absolute;left:60px;top:0;width:220px;height:100px;background:#ccf"></div>
+<div id="clip" style="position:absolute;left:0;top:0;width:600px;height:120px;overflow:hidden">
+  <div id="c" style="position:absolute;left:60px;top:0;width:280px;height:140px;overflow:auto;background:#eee">
+    <div style="position:relative;width:280px;height:200px">
+      <div data-el-id="A" style="position:absolute;left:0;top:0;width:60px;height:140px;background:#fcc"></div>
+      <div data-el-id="B" style="position:absolute;left:60px;top:0;width:220px;height:140px;background:#ccf"></div>
+    </div>
+  </div>
 </div>
+<button id="ext" style="position:absolute;left:360px;top:130px;width:80px;height:36px">Outside</button>
 <script type="module" src="./main.ts"></script></body></html>

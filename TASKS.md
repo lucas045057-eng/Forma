@@ -1,7 +1,7 @@
 # 边说边指 · TASKS（v1.1 精简基线）
 
 > 依据：[PRD.md](./docs/point-speak/PRD.md) v1.1 / [TechStack.md](./docs/point-speak/TechStack.md) v1.1（2026-11-30）。分支 `feat/point-speak`，代码基线 `4a19c714`（工作树 `.worktrees/point-speak`）。
-> 协作：人主导核心判断、一手文档核查、样本取舍与 `≤1500` 字 `recipe.md`；Main 单写手串行实现；Codex Reviewer 每任务最多 5 轮、聚焦 P0/P1 实质风险（2026-11-30 用户调整，自 T03 起生效）；Advisor 按需介入。
+> 协作：人主导核心判断、一手文档核查、样本取舍与 `≤1500` 字 `recipe.md`；Main 单写手串行实现；Codex Reviewer **严格 2 轮封顶**（`reasoningEffort: high`，R1 全量抓实质 Bug、R2 仅核对修复与回归，尾项自修补单测直接放行，不再送第 3 轮+）；Advisor 按需介入。
 > 状态：`[ ]` 待办 · `[~]` 进行中 · `[x]` 已完成 · `[!]` 阻塞。运行缓存见 `.ai-workflow/`（已入 `.gitignore`，不入库）。
 
 ## 任务清单
@@ -21,7 +21,7 @@
   - `compileEditPlan`、`applyEditPlan`（产出边界钳制后的 `center`、`requestedPoint` 与可视化落点 `landingMarkers`，校验 `sceneVersion` / `turnId` / `planId` 去重，整轮原子提交与单轮快照撤销）及无重转写澄清闭环 `confirmCandidate`。
 - **门禁**：`pnpm --filter @spatial/shared typecheck && pnpm --filter @spatial/shared test`（覆盖元素上取 `point`、`A→B→A`、离开回看、多元素划过歧义、版本过期、重复提交、澄清确认不重转写）。
 
-### [!] T03 音频采集、16kHz 强制重采样、同页时钟映射与音轨/VAD 早测
+### [x] T03 音频采集、16kHz 强制重采样、同页时钟映射与音轨/VAD 早测
 - **文件**：`apps/studio/src/point-speak/audio/{capture-worklet,ring-buffer,resample-16k,wav,clock-map,vad}.ts`、`apps/studio/src/point-speak/{pointer-tracker,turn-coordinator,trace}.ts` 及单测。
 - **产出**：
   - 20s 音频环形缓冲（含 200ms 前保护垫 / 150ms 后保护垫）；

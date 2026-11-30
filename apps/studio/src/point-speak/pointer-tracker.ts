@@ -153,13 +153,14 @@ export function attachPointerTracker(container: HTMLElement, options: TrackerOpt
   let hovered: string | null = null;
   const setHover = (id: string | null) => { if (id !== hovered) { hovered = id; options.onHover?.(id); } };
   const toCanvas = (x: number, y: number, rect: DOMRect) => ({ x: x - rect.left + container.scrollLeft, y: y - rect.top + container.scrollTop });
-  const locate = () => {
-    if (!pagePointer) return null;
+  const locateAt = (x: number, y: number) => {
     const rect = container.getBoundingClientRect();
-    const { x, y } = pagePointer;
     if (x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom) return null;
-    return { point: toCanvas(x, y, rect), elementId: elementAt(document.elementFromPoint(x, y)) };
+    const topHit = document.elementFromPoint(x, y);
+    if (!topHit || !container.contains(topHit)) return null;
+    return { point: toCanvas(x, y, rect), elementId: elementAt(topHit) };
   };
+  const locate = () => (pagePointer ? locateAt(pagePointer.x, pagePointer.y) : null);
   let observed = { key: '', version: options.sceneVersion() };
   const rectKey = () => { const r = container.getBoundingClientRect(); return `${r.left},${r.top},${r.width},${r.height},${container.scrollLeft},${container.scrollTop}`; };
   const relayout = () => {
@@ -190,8 +191,8 @@ export function attachPointerTracker(container: HTMLElement, options: TrackerOpt
     startWatch();
   };
   const move = (e: PointerEvent) => record(e, elementAt(e.target instanceof Element ? e.target : null));
-  // pointerenter targets the container itself: hit-test the viewport position to find the element.
-  const enter = (e: PointerEvent) => record(e, elementAt(document.elementFromPoint(e.clientX, e.clientY)));
+  // pointerenter targets the container itself: verify unclipped hit inside the container before recording.
+  const enter = (e: PointerEvent) => { const here = locateAt(e.clientX, e.clientY); if (here) record(e, here.elementId); };
   const leave = (e: PointerEvent) => {
     setHover(null);
     inside = false;

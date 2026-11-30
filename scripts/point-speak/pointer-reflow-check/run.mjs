@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Credential-free Chromium check for the pointer tracker under a stationary pointer (T03 review rounds 4–5):
-// a position-only canvas shift, a scene-version change, and the canvas moving away and back under the pointer.
+// Credential-free Chromium check for the pointer tracker under a stationary pointer (T03 review rounds 4–6):
+// a position-only canvas shift, a scene-version change, the canvas moving away and back under the pointer,
+// and a clipped canvas shifting behind an outside button without producing a false canvas point.
 // Usage: node scripts/point-speak/pointer-reflow-check/run.mjs   (exit code 1 on any failed expectation)
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -23,7 +24,7 @@ try {
   page.on('pageerror', e => errors.push(String(e)));
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`);
   await page.waitForFunction(() => document.title === 'ready');
-  const last = () => page.evaluate(() => { const s = window.probe.history.all().pop(); return { kind: s.kind, v: s.sceneVersion, el: s.elementId, x: s.point?.x ?? null, hover: window.probe.hover() }; });
+  const last = () => page.evaluate(() => { const s = window.probe.history.all().pop(); return { kind: s.kind, v: s.sceneVersion, el: s.elementId, x: s.point?.x ?? null, y: s.point?.y ?? null, hover: window.probe.hover() }; });
   const step = async (left, version) => { await page.evaluate(([l, v]) => { document.getElementById('c').style.left = `${l}px`; window.probe.setVersion(v); }, [left, version]); await page.waitForTimeout(150); return last(); };
 
   await page.mouse.move(100, 50); await page.mouse.move(101, 50); await page.waitForTimeout(100);
@@ -38,6 +39,22 @@ try {
   expect('canvas moved away: outside, v5', away.el === null && away.x === null && away.v === 5 && away.hover === null, away);
   const back = await step(0, 6);
   expect('canvas moved back under the stationary pointer: B at x=101, v6', back.el === 'B' && back.x === 101 && back.v === 6 && back.hover === 'B', back);
+
+  // Round-6 clipped canvas case: move pointer onto external button at (390, 145), then shift canvas to (300, 80)
+  // with scrollTop=12 while #clip hides y>=120. Raw bounding box overlaps (390, 145), but hit-test hits #ext outside #c.
+  await page.mouse.move(390, 145); await page.waitForTimeout(100);
+  const leftForExt = await last();
+  await page.evaluate(() => {
+    const c = document.getElementById('c');
+    c.style.left = '300px';
+    c.style.top = '80px';
+    c.scrollTop = 12;
+    window.probe.setVersion(8);
+  });
+  await page.waitForTimeout(150);
+  const clipped = await last();
+  expect('clipped canvas behind outside button stays outside (no false point)', leftForExt.x === null && clipped.el === null && clipped.x === null && clipped.hover === null, { leftForExt, clipped });
+
   const count = await page.evaluate(() => window.probe.history.all().length);
   await page.waitForTimeout(500);
   expect('idle pointer adds no samples', (await page.evaluate(() => window.probe.history.all().length)) === count, { count });
