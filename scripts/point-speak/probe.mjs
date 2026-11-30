@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // M0 capability probe for 边说边指. Prints only variable NAMES and redacted samples, never secret values.
-// Usage: pnpm probe:point-speak [-- --env <file>] [--out <dir>] [--only agora|timing|intent] [--skip-agora-join] [--tts-model <id>] [--repeat <n>]
+// Usage: pnpm probe:point-speak [-- --env <file>] [--out <dir>] [--only agora|timing|intent] [--compare-intent] [--skip-agora-join] [--tts-model <id>] [--repeat <n>]
+// Options accept `--name value` or `--name=value`. Unknown options or a value option without a value fail the run before any paid call.
 // Every run writes into its own sub-directory <out>/<runId>/ so earlier evidence is never overwritten.
 import { createRequire } from 'node:module';
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
@@ -9,9 +10,28 @@ import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const args = process.argv.slice(2);
-const flag = name => args.includes(name);
-const option = name => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
+const VALUE_OPTIONS = new Set(['--env', '--out', '--only', '--tts-model', '--repeat']);
+const BOOLEAN_OPTIONS = new Set(['--skip-agora-join', '--compare-intent']);
+function parseArgs(argv) {
+  const values = {}, flags = new Set(), errors = [];
+  for (let i = 0; i < argv.length; i++) {
+    const raw = argv[i];
+    if (raw === '--') continue;
+    const eq = raw.indexOf('=');
+    const name = eq > 0 ? raw.slice(0, eq) : raw;
+    if (VALUE_OPTIONS.has(name)) {
+      const value = eq > 0 ? raw.slice(eq + 1) : argv[i + 1];
+      if (value === undefined || value === '' || (eq < 0 && value.startsWith('--'))) { errors.push(`${name} needs a value`); continue; }
+      if (eq < 0) i++;
+      values[name] = value;
+    } else if (BOOLEAN_OPTIONS.has(name) && eq < 0) flags.add(name);
+    else errors.push(`unknown argument ${raw}`);
+  }
+  return { values, flags, errors };
+}
+const parsed = parseArgs(process.argv.slice(2));
+const flag = name => parsed.flags.has(name);
+const option = name => parsed.values[name];
 const runId = new Date().toISOString().replace(/[:.]/g, '-');
 const outDir = path.resolve(root, option('--out') ?? 'docs/evidence/probe-samples', runId);
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
@@ -62,11 +82,18 @@ function redactString(text) {
     .replace(/\b(AIza[0-9A-Za-z_-]{20,}|AQ\.[0-9A-Za-z_-]{20,}|sk-[0-9A-Za-z_-]{20,})/g, '[KEY_REDACTED]')
     .replace(/([?&]key=)[^&\s"]+/g, '$1[REDACTED]');
 }
-// Walks the structure and redacts string values (and masks sensitive field names) before anything is serialized.
+// Walks the structure before anything is serialized: redacts string values, masks values of sensitive field names,
+// and redacts property NAMES too (a provider could echo a credential as a key). Redacted names get a unique suffix.
 function redactDeep(value) {
   if (typeof value === 'string') return redactString(value);
   if (Array.isArray(value)) return value.map(redactDeep);
-  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, SENSITIVE_FIELD.test(k) ? '[REDACTED]' : redactDeep(v)]));
+  if (value && typeof value === 'object') {
+    let n = 0;
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => {
+      const safeKey = redactString(k);
+      return [safeKey === k ? k : `[REDACTED_KEY_${++n}]`, SENSITIVE_FIELD.test(k) ? '[REDACTED]' : redactDeep(v)];
+    }));
+  }
   return value ?? null;
 }
 function redact(value) {
@@ -161,13 +188,15 @@ function resample(pcm, from, to) {
 }
 
 // ---------- 1. env ----------
-const required = ['AGORA_APP_ID', 'AGORA_APP_CERTIFICATE', 'AGORA_CUSTOMER_ID', 'AGORA_CUSTOMER_SECRET', 'GEMINI_API_KEY'];
-const missing = required.filter(k => !env[k]);
-record('env', missing.length ? 'FAIL' : 'PASS', { summary: missing.length ? `missing: ${missing.join(', ')}` : `all required names present (source ${report.envSource})`, missing });
+// Required names depend on the selected sections. Intent requirements depend on INTENT_PROVIDER and are checked in probeIntent.
+const only = option('--only');
+report.only = only ?? null;
+const REQUIRED = { agora: ['AGORA_APP_ID', 'AGORA_APP_CERTIFICATE', 'AGORA_CUSTOMER_ID', 'AGORA_CUSTOMER_SECRET'], timing: ['GEMINI_API_KEY'], intent: [] };
+const requiredFor = section => [...new Set((section ? [section] : Object.keys(REQUIRED)).flatMap(s => REQUIRED[s] ?? []))];
 
 // ---------- 2. Agora ----------
 async function probeAgora() {
-  if (missing.some(k => k.startsWith('AGORA_'))) return record('agora', 'SKIP', { summary: 'credentials missing' });
+  if (requiredFor('agora').some(k => !env[k])) return record('agora', 'FAIL', { summary: 'Agora credentials missing' });
   const require = createRequire(path.join(root, 'apps/server/package.json'));
   const { RtcTokenBuilder, RtcRole } = require('agora-token');
   const channel = `ps_probe_${Date.now().toString(36)}`;
@@ -207,7 +236,8 @@ async function probeAgora() {
   // Archive both bodies: the repeated-leave response is the only evidence for how "already stopped" looks.
   save('agora-leave.redacted.json', { first: { status: leave.status, ms: leave.ms, body: leave.json ?? clip(leave.text, 400) }, repeated: { status: again.status, ms: again.ms, body: again.json ?? clip(again.text, 400) } });
   // First leave must succeed; the repeat must look "already stopped" (2xx, 404, or 400 ErrConflict), never 401/5xx/network.
-  const repeatEnded = (again.status >= 200 && again.status < 300) || again.status === 404 || (again.status === 400 && again.json?.detail === 'ErrConflict');
+  const shuttingDown = again.status === 400 && again.json?.detail === 'ErrConflict' && /shutting down|already (stopped|left)/i.test(String(again.json?.reason ?? ''));
+  const repeatEnded = (again.status >= 200 && again.status < 300) || again.status === 404 || shuttingDown;
   record('agora.leave', leave.status >= 200 && leave.status < 300 && repeatEnded ? 'PASS' : 'FAIL', {
     summary: `leave → HTTP ${leave.status}; repeated leave → HTTP ${again.status} ${clip(again.text, 200)}; repeat classified as ${repeatEnded ? 'already-ended' : 'FAILURE'}`,
     httpStatus: leave.status, repeatStatus: again.status, repeatBody: again.json ?? clip(again.text, 400),
@@ -276,14 +306,16 @@ async function transcribe(wavBuf, label) {
   const bytes = Buffer.from(text, 'utf8');
   const indexIsUtf8 = words.length > 0 && words.every(w => Number.isInteger(w.startIndex) && Number.isInteger(w.endIndex)
     && w.startIndex >= 0 && w.startIndex <= w.endIndex && w.endIndex <= bytes.length
-    && bytes.subarray(w.startIndex, w.endIndex).toString('utf8') === w.text);
+    && bytes.subarray(w.startIndex, w.endIndex).toString('utf8') === w.text)
+    // Spans must advance through the text without overlap, so a repeated 「这个」 cannot reuse an earlier span.
+    && words.every((w, i) => i === 0 || w.startIndex >= words[i - 1].endIndex);
   const offsetsParsed = words.length > 0 && words.every(w => w.startMs != null && w.endMs != null && w.endMs >= w.startMs);
   const monotonic = words.every((w, i) => i === 0 || w.startMs >= words[i - 1].startMs);
   return { ...r, text, words, model, indexIsUtf8, offsetsParsed, monotonic };
 }
 
 async function probeTiming() {
-  if (!env.GEMINI_API_KEY) return record('timing', 'SKIP', { summary: 'no Gemini key' });
+  if (!env.GEMINI_API_KEY) return record('timing', 'FAIL', { summary: 'GEMINI_API_KEY missing' });
   let clipData;
   try { clipData = await buildClip(); } catch (e) { return record('timing.synthetic-audio', 'FAIL', { summary: e.message }); }
   record('timing.synthetic-audio', 'PASS', { summary: `TTS ${clipData.ttsModel} ${clipData.ttsMime}; duration ${clipData.durationMs} ms; placements ${JSON.stringify(clipData.placements)}`, mode: 'synthetic', placements: clipData.placements, sampleRate: clipData.rate, durationMs: clipData.durationMs });
@@ -398,16 +430,20 @@ async function probeIntent() {
   });
 }
 
-const only = option('--only');
-report.only = only ?? null;
-// Argument validation: a typo must not silently skip every probe and exit 0.
-const argErrors = [];
+// Argument validation: a typo must not silently skip every probe and exit 0, nor fall through to a full paid run.
+const argErrors = [...parsed.errors];
 if (only !== undefined && !['agora', 'timing', 'intent'].includes(only)) argErrors.push(`--only must be agora|timing|intent (got ${only})`);
 const repeatArg = option('--repeat');
 if (repeatArg !== undefined && !(Number.isInteger(Number(repeatArg)) && Number(repeatArg) > 0)) argErrors.push(`--repeat must be a positive integer (got ${repeatArg})`);
 if (env.INTENT_PROVIDER && !['gemini', 'openai-compatible'].includes(env.INTENT_PROVIDER)) argErrors.push(`INTENT_PROVIDER must be gemini|openai-compatible (got ${env.INTENT_PROVIDER})`);
-if (argErrors.length) record('args', 'FAIL', { summary: argErrors.join('; ') });
-else {
+if (argErrors.length) {
+  // Nothing has been called yet; do not create an evidence directory for an invalid invocation.
+  console.log(`[FAIL] args — ${argErrors.join('; ')}`);
+  process.exit(1);
+}
+{
+  const missing = requiredFor(only).filter(k => !env[k]);
+  record('env', missing.length ? 'FAIL' : 'PASS', { summary: missing.length ? `missing for ${only ?? 'all sections'}: ${missing.join(', ')}` : `required names for ${only ?? 'all sections'} present (source ${report.envSource})`, missing });
   if (!only || only === 'agora') await probeAgora().catch(e => record('agora', 'FAIL', { summary: e.message }));
   if (!only || only === 'timing') await probeTiming().catch(e => record('timing', 'FAIL', { summary: e.message }));
   if (!only || only === 'intent') await probeIntent().catch(e => record('intent', 'FAIL', { summary: e.message }));

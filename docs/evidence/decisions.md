@@ -9,4 +9,4 @@
 ## D02 时间与意图 provider（T01 实测后冻结，configVersion v1）
 - 时间：Gemini `gemini-3.5-transcribe`（Interactions API，verbatim + `timestamp_granularities:["word"]`，内联 16 kHz WAV）。
 - 意图：OpenAI 兼容端点（`INTENT_PROVIDER=openai-compatible`）。原计划优先同 Key Gemini；实测 R1–R4 的 8 个用例中兼容端点全部首次成功、含重试总耗时 2000–6038 ms，而 Gemini 候选当日出现 503/429/超时（flash-lite 单次 27.2 s、2/8 需重试），因此改选。探测端点 `https://xfastapi.ai/v1`（经 `CODING_AGENT_*`），部署改用 `INTENT_*` 指向同一端点。证据见 `capability-probe.md` §3。
-- Agora `leave`：2xx 成功；404 或 400 + `ErrConflict`（已在关闭）视为已结束；其余（含 401/5xx/网络错误）为失败。探针要求首次 2xx 且重复调用落在「已结束」范围内。
+- Agora `leave`：2xx 成功；404 或 400 + `ErrConflict`（已在关闭）（且 `reason` 说明正在关闭）视为已结束；其余（含 401/5xx/网络错误、缺原因的 ErrConflict）为失败。探针要求首次 2xx 且重复调用落在「已结束」范围内。
