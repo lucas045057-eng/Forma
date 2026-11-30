@@ -1,0 +1,68 @@
+{
+  "checkedAt": "2026-11-30T14:31:36.162Z",
+  "mode": "synthetic",
+  "fakeMicrophoneFile": "docs\\evidence\\probe-samples\\2026-11-30T12-31-24-503Z\\synthetic-native.wav",
+  "rtcJoin": true,
+  "seconds": 16,
+  "pageErrors": [],
+  "result": {
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.18 Safari/537.36",
+    "agoraJoinPublishMs": 335,
+    "agoraConnectionState": "CONNECTED",
+    "resample": {
+      "sourceFrames": 307680,
+      "outSamples": 102560,
+      "ms": 542,
+      "method": "windowed-sinc(blackman, 16 zero-crossings, cutoff 7200 Hz) 48000→16000"
+    },
+    "agoraAfterLeave": "DISCONNECTED",
+    "gapDetails": [],
+    "silentBlockIndexes": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+    ],
+    "sampleRate": 48000,
+    "getUserMediaCalls": 1,
+    "blocks": 387,
+    "silentBlocks": 11,
+    "frameGaps": 0,
+    "ringDiscontinuities": 0,
+    "contextStates": [
+      "closed"
+    ],
+    "trackStateAfterClose": "ended",
+    "clock": {
+      "status": "estimated",
+      "anchors": 64,
+      "slopeVsNominal": 1.0000013111714512,
+      "mappingUncertaintyMs": 8.600229268339413,
+      "maxResidualMs": 5.88356260465298
+    },
+    "vadSegmentsSeconds": [
+      {
+        "start": 0.49,
+        "end": 6.55,
+        "durationS": 6.06
+      },
+      {
+        "start": 7.75,
+        "end": 13.81,
+        "durationS": 6.06
+      },
+      {
+        "start": 15.01,
+        "end": null,
+        "durationS": null
+      }
+    ]
+  }
+}

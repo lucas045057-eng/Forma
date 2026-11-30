@@ -1,0 +1,113 @@
+import { describe, expect, it } from 'vitest';
+import { PcmRingBuffer } from './ring-buffer.ts';
+import { resampleTo16k } from './resample-16k.ts';
+import { decodeWavPcm16, encodeWavPcm16 } from './wav.ts';
+import { ClockMapper, fitClockMap, frameToPageTimeMs } from './clock-map.ts';
+import { DEFAULT_VAD_CONFIG, EnergyVad, type VadEvent } from './vad.ts';
+
+const tone = (rate: number, seconds: number, hz: number, amp = 0.5) => Float32Array.from({ length: Math.round(rate * seconds) }, (_, i) => amp * Math.sin((2 * Math.PI * hz * i) / rate));
+const rms = (x: Float32Array, from = 0, to = x.length) => Math.sqrt(x.subarray(from, to).reduce((s, v) => s + v * v, 0) / Math.max(1, to - from));
+
+describe('PcmRingBuffer', () => {
+  it('reads exact frames, detects gaps, and refuses overwritten ranges', () => {
+    const rb = new PcmRingBuffer(10, 1); // 10 frames capacity
+    expect(rb.push(Float32Array.from([1, 2, 3, 4]), 100)).toBe('ok');
+    expect(rb.push(Float32Array.from([5, 6]), 104)).toBe('ok');
+    expect(Array.from(rb.read(101, 105)!)).toEqual([2, 3, 4, 5]);
+    expect(rb.push(Float32Array.from([9]), 107)).toBe('discontinuity');
+    expect(rb.push(Float32Array.from([7, 8, 9, 10, 11, 12, 13, 14]), 106)).toBe('ok'); // frames 100..113, capacity 10
+    expect(rb.availableFrom).toBe(104);
+    expect(rb.read(100, 105)).toBeNull();
+    expect(Array.from(rb.read(110, 114)!)).toEqual([11, 12, 13, 14]);
+    expect(rb.read(110, 115)).toBeNull(); // not written yet
+  });
+});
+
+describe('resampleTo16k', () => {
+  it('really resamples 48 kHz: length, in-band amplitude and anti-aliasing', () => {
+    const passband = resampleTo16k(tone(48000, 1, 1000), 48000);
+    expect(passband.samples.length).toBe(16000);
+    expect(passband.sampleRate).toBe(16000);
+    expect(rms(passband.samples, 800, 15200)).toBeCloseTo(0.5 / Math.SQRT2, 2);
+    // 12 kHz is above the 8 kHz output Nyquist: without filtering it would alias to 4 kHz at full level.
+    expect(rms(resampleTo16k(tone(48000, 1, 12000), 48000).samples, 800, 15200)).toBeLessThan(0.01);
+  });
+
+  it('adds no delay: an impulse at 100 ms stays at 100 ms (also for 44.1 kHz)', () => {
+    for (const rate of [48000, 44100]) {
+      const input = new Float32Array(rate / 2);
+      input[Math.round(rate * 0.1)] = 1;
+      const { samples, delayCorrectionMs } = resampleTo16k(input, rate);
+      const peak = samples.reduce((best, v, i) => (Math.abs(v) > Math.abs(samples[best]) ? i : best), 0);
+      expect(Math.abs(peak - 1600)).toBeLessThanOrEqual(1);
+      expect(delayCorrectionMs).toBe(0);
+    }
+  });
+});
+
+describe('WAV PCM16', () => {
+  it('round-trips samples and writes the real sample rate', () => {
+    const samples = Float32Array.from([0, 0.5, -0.5, 1, -1, 2]);
+    const bytes = encodeWavPcm16(samples, 16000);
+    expect(bytes.length).toBe(44 + 12);
+    const back = decodeWavPcm16(bytes);
+    expect(back.sampleRate).toBe(16000);
+    expect(Array.from(back.samples).map(v => Math.round(v * 1000) / 1000)).toEqual([0, 0.5, -0.5, 1, -1, 1]);
+  });
+});
+
+describe('clock mapping', () => {
+  it('fits frame→page time, reports an uncertainty, and never claims a measured capture offset', () => {
+    const rate = 48000;
+    const anchors = Array.from({ length: 20 }, (_, i) => {
+      const frame = i * 4800; // every 100 ms
+      return { frame, pageTimeMs: 1234.5 + frame * (1000 / rate) * 1.0001 + (i % 2 ? 0.3 : -0.3), spanMs: 0.2 };
+    });
+    const fit = fitClockMap(anchors, rate, 'e1');
+    expect(fit.status).toBe('estimated');
+    expect(fit.captureOffsetMs).toBeNull();
+    expect(frameToPageTimeMs(fit, 48000)).toBeCloseTo(1234.5 + 1000.1, 0);
+    expect(fit.mappingUncertaintyMs!).toBeGreaterThan(0.3);
+    expect(fitClockMap([], rate, 'e1').status).toBe('invalid');
+  });
+
+  it('starts a new epoch when the audio clock goes backwards', () => {
+    const m = new ClockMapper(48000);
+    m.add({ frame: 1000, pageTimeMs: 10, spanMs: 0.1 });
+    m.add({ frame: 500, pageTimeMs: 20, spanMs: 0.1 });
+    expect(m.epochId).toBe('epoch-1');
+    expect(m.current().anchors).toBe(1);
+  });
+});
+
+describe('EnergyVad', () => {
+  const rate = 16000;
+  const run = (parts: Array<[number, number]>) => {
+    // [seconds, amplitude]; low-level noise everywhere
+    let frame = 0;
+    const vad = new EnergyVad({ ...DEFAULT_VAD_CONFIG, sampleRate: rate });
+    const events: VadEvent[] = [];
+    let seed = 1;
+    for (const [seconds, amp] of parts) {
+      const n = Math.round(rate * seconds);
+      const block = Float32Array.from({ length: n }, (_, i) => amp * Math.sin((2 * Math.PI * 220 * (frame + i)) / rate) + 0.0005 * (((seed = (seed * 16807) % 2147483647) / 2147483647) - 0.5));
+      // feed in odd-sized chunks to exercise block stitching
+      for (let i = 0; i < n; i += 997) events.push(...vad.process(block.subarray(i, Math.min(n, i + 997)), frame + i));
+      frame += n;
+    }
+    return events;
+  };
+
+  it('finds one utterance and seals after 600 ms of silence', () => {
+    const events = run([[0.5, 0], [1.0, 0.3], [1.0, 0]]);
+    expect(events.map(e => e.type)).toEqual(['speech-start', 'speech-end']);
+    expect(events[0].frame / rate).toBeCloseTo(0.5, 1);
+    const end = events[1] as Extract<VadEvent, { type: 'speech-end' }>;
+    expect(end.lastVoicedFrame / rate).toBeCloseTo(1.5, 1);
+    expect((end.frame - end.lastVoicedFrame) / rate).toBeGreaterThanOrEqual(0.6);
+  });
+
+  it('does not split 「这个……改成红色」 at a 400 ms thinking pause', () => {
+    expect(run([[0.3, 0], [0.4, 0.3], [0.4, 0], [0.6, 0.3], [0.8, 0]]).map(e => e.type)).toEqual(['speech-start', 'speech-end']);
+  });
+});
