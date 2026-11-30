@@ -132,16 +132,24 @@ describe('stateless session & Agora isolation', () => {
     const res2 = await handleSessions(new Request('http://localhost/api/copilot/sessions', { method: 'POST', headers: ORIGIN_HEADER }), env);
     expect(res1.status).toBe(200);
     expect(res2.status).toBe(200);
-    const s1 = (await res1.json()) as { appId: string; channel: string; uid: number; rtcToken: string; sessionToken: string; expiresAt: number };
+    const s1 = (await res1.json()) as { appId: string; channel: string; uid: number; rtcToken: string; sessionToken: string; expiresAt: number; evidenceMode: string };
     const s2 = (await res2.json()) as typeof s1;
     expect(s1.appId).toBe(env.agoraAppId);
     expect(s1.channel).not.toBe(s2.channel);
     expect(s1.rtcToken.startsWith('007')).toBe(true);
     expect(s1.sessionToken.startsWith('pst1.')).toBe(true);
+    expect(s1.evidenceMode).toBe('live');
     expect(s1.expiresAt).toBeGreaterThan(t0 + 800_000);
     const verified = verifySessionToken(s1.sessionToken, env.sessionSigningSecret, t0 + 1000);
     expect(verified.ok).toBe(true);
     if (verified.ok) expect(verified.payload.channel).toBe(s1.channel);
+
+    const synthRes = await handleSessions(
+      new Request('http://localhost/api/copilot/sessions', { method: 'POST', headers: ORIGIN_HEADER }),
+      baseEnv({ geminiApiBaseUrl: 'http://127.0.0.1:3199/__e2e/gemini/v1beta' }),
+    );
+    expect(synthRes.status).toBe(200);
+    expect(((await synthRes.json()) as { evidenceMode: string }).evidenceMode).toBe('synthetic');
   });
 
   it('rejects tampered, non-canonical base64url, or expired tokens on /align-and-edit and /leave', async () => {
@@ -150,13 +158,18 @@ describe('stateless session & Agora isolation', () => {
       { v: 1, sessionId: 's1', channel: 'c1', userUid: 100001, purpose: 'point-speak', issuedAt: 1000, expiresAt: 2000 },
       env.sessionSigningSecret,
     );
-    const tampered = tamperToken(valid);
+    const liveToken = signSessionToken(
+      { v: 1, sessionId: 's2', channel: 'c2', userUid: 100002, purpose: 'point-speak', issuedAt: 1000, expiresAt: Date.now() + 600_000 },
+      env.sessionSigningSecret,
+    );
+    const tampered = tamperToken(liveToken);
 
     const leaveTampered = await handleLeave(
       new Request('http://localhost/api/copilot/leave', { method: 'POST', headers: ORIGIN_HEADER, body: JSON.stringify({ sessionToken: tampered }) }),
       env,
     );
     expect(leaveTampered.status).toBe(401);
+    expect(((await leaveTampered.json()) as { code: string }).code).toBe('SESSION_INVALID');
 
     // Flip trailing non-canonical base64url padding bit: 256-bit HMAC -> 43 chars, last char encodes 2 low unused bits
     const B64URL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
@@ -176,6 +189,7 @@ describe('stateless session & Agora isolation', () => {
       { env, now: () => 2001 },
     );
     expect(alignExpired.status).toBe(401);
+    expect(((await alignExpired.json()) as { code: string }).code).toBe('SESSION_EXPIRED');
   });
 
   it('handles idempotent leave for pure RTC and optional ConvoAI agentId', async () => {

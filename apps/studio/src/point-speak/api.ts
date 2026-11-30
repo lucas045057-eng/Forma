@@ -9,6 +9,7 @@ export interface SessionInfo {
   rtcToken: string;
   sessionToken: string;
   expiresAt: number;
+  evidenceMode?: 'live' | 'synthetic';
 }
 
 export interface AlignRequest {

@@ -1,7 +1,7 @@
 // Agora RTC token minting & idempotent agent leave (D02 path II: isolated per-visitor channels, no muted MLLM agent).
 import crypto from 'node:crypto';
 import AgoraToken from 'agora-token';
-import { missingNames, type PointSpeakEnv } from './env.ts';
+import { isLoopbackUrl, missingNames, type PointSpeakEnv } from './env.ts';
 import { ServerHttpError } from './http.ts';
 import { signSessionToken, type SessionPayload } from './session.ts';
 
@@ -15,6 +15,7 @@ export interface CreatedRtcSession {
   rtcToken: string;
   sessionToken: string;
   expiresAt: number;
+  evidenceMode: 'live' | 'synthetic';
 }
 
 /**
@@ -67,6 +68,7 @@ export function createRtcSession(env: PointSpeakEnv, nowMs = Date.now()): Create
     rtcToken,
     sessionToken,
     expiresAt,
+    evidenceMode: isLoopbackUrl(env.geminiApiBaseUrl) ? 'synthetic' : 'live',
   };
 }
 

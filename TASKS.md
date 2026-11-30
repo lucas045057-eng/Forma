@@ -40,7 +40,7 @@
   - 真实 Agora RTC 独立频道连接（无后台静音僵尸 MLLM，无双套字幕打架）、开始/停止、「结束本句」按钮与快捷键、统一识别文本/回执、候选高亮澄清条、整轮撤销/重置、默认收起的诊断导出面板。
 - **门禁**：入口依赖图不含旧工作台重模块，首屏静态懒加载 Agora SDK，`arch-guard.test.ts`、类型检查与单入口构建通过。
 
-### [~] T05 无状态服务端、单入口生产构建、离线回放与 E2E 门禁
+### [x] T05 无状态服务端、单入口生产构建、离线回放与 E2E 门禁
 - **文件**：`server/point-speak/{session,agora,timing-provider,intent,align}.ts`、`server/point-speak/routes/{sessions,leave,align-and-edit}.ts`、`scripts/point-speak/{build,dev-server,replay}.mjs`、`playwright.point-speak.config.ts`、`tests/point-speak/*.spec.ts`、根 `package.json`。
 - **产出**：
   - 无状态 HMAC-SHA256 会话签名与独立频道 `AccessToken2` 签发（`/api/copilot/sessions`、`/api/copilot/leave` 幂等回收与来源校验）；

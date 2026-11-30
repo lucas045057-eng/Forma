@@ -36,6 +36,7 @@ export type Connection = 'idle' | 'starting' | 'live' | 'stopping' | 'error';
 export interface TurnRecord {
   turnId: string;
   sealReason: string | null;
+  evidenceMode: 'live' | 'synthetic';
   window: { from: number; to: number } | null;
   request: Omit<AlignRequest, 'sessionToken'> | null;
   alignment: AlignmentResponse | null;
@@ -264,7 +265,7 @@ export class PointSpeakEngine {
       turnId, revision, configVersion: this.deps.configVersion, audio: { wavBase64: clip.wavBase64, meta: clip.meta },
       pointer: this.pointer.between(window.from, window.to), scene: this.view.scene.current,
     };
-    const record: TurnRecord = { turnId, sealReason, window, request, alignment: null, receipt: null, sceneAfter: null, finalPlan: null, outcome: 'processing', terminal: null, timings: { resampleMs: Math.round(clip.resampleMs), wavBytes: clip.wavBytes } };
+    const record: TurnRecord = { turnId, sealReason, evidenceMode: session.evidenceMode ?? 'live', window, request, alignment: null, receipt: null, sceneAfter: null, finalPlan: null, outcome: 'processing', terminal: null, timings: { resampleMs: Math.round(clip.resampleMs), wavBytes: clip.wavBytes } };
     this.set({ last: record, receipt: '', transcript: '' });
     const controller = new AbortController();
     this.inflight = controller;

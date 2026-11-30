@@ -2,20 +2,11 @@
 // Preserves exact UTF-8 byte offsets from the provider and keeps missing offsets as null (never 0).
 import type { AudioClipMeta } from '@spatial/shared/deixis';
 import type { ProviderWord } from '@spatial/shared/point-speak';
-import { missingNames, type PointSpeakEnv } from './env.ts';
+import { isLoopbackUrl, missingNames, type PointSpeakEnv } from './env.ts';
 import { ServerHttpError } from './http.ts';
 import type { Redactor } from './redact.ts';
 
 const DEFAULT_GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
-
-function isLoopbackApiBase(apiBase: string): boolean {
-  try {
-    const host = new URL(apiBase).hostname.toLowerCase();
-    return host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]';
-  } catch {
-    return false;
-  }
-}
 
 export interface TimingResult {
   rawTranscript: string;
@@ -168,7 +159,7 @@ export function createGeminiTimingProvider(
       throw new ServerHttpError(502, 'TIMING_INVALID_RESPONSE', '词时间转写返回了无效的响应格式');
     }
 
-    const providerName = isLoopbackApiBase(apiBase) ? 'synthetic-gemini' : 'gemini';
+    const providerName = isLoopbackUrl(apiBase) ? 'synthetic-gemini' : 'gemini';
     const parsed = parseGeminiInteractionsPayload(json);
     const quantumMs = inferQuantumMs(parsed.words, 100);
     // Keep repeated deictic words intact; only normalize outer whitespace and adjust UTF-8 byte spans accordingly.

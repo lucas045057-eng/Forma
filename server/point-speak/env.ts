@@ -87,6 +87,15 @@ const ENV_FIELD_NAMES = {
   GEMINI_API_KEY: 'geminiApiKey',
 } as const;
 
+export function isLoopbackUrl(rawUrl: string): boolean {
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase();
+    return host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]';
+  } catch {
+    return false;
+  }
+}
+
 export function missingNames(env: PointSpeakEnv, required: ReadonlyArray<keyof typeof ENV_FIELD_NAMES>): string[] {
   return required.filter(name => !env[ENV_FIELD_NAMES[name]]);
 }

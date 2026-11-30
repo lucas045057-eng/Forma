@@ -283,4 +283,30 @@ test.describe('边说边指 production build E2E (synthetic)', () => {
     await c1.close();
     await c2.close();
   });
+
+  test('failed synthetic turn still exports mode="synthetic" when alignment is null', async ({ page }) => {
+    await installAgoraShim(page);
+    await setScenario(page, { transcript: '这个改成红色', offsetsMs: [250], httpStatus: 500 });
+    await page.goto('/');
+
+    await page.getByTestId('start').click();
+    await expect(page.getByTestId('connection')).toContainText('已连接');
+
+    await hoverElement(page, 'btn-buy');
+    await expect(page.getByTestId('status')).toContainText('正在录这一句');
+    await page.waitForTimeout(300);
+
+    await page.getByRole('button', { name: '说完' }).click();
+    await expect(page.getByTestId('receipt')).toContainText('未执行');
+
+    const diagnostics = page.getByTestId('diagnostics');
+    await diagnostics.locator('summary').click();
+    const downloadPromise = page.waitForEvent('download');
+    await diagnostics.getByRole('button', { name: '导出脱敏 JSON' }).click();
+    const download = await downloadPromise;
+    const downloadPath = await download.path();
+    const parsed = JSON.parse(readFileSync(downloadPath!, 'utf8'));
+    expect(parsed.mode).toBe('synthetic');
+    expect(parsed.alignment).toBeNull();
+  });
 });
