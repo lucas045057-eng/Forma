@@ -1,7 +1,7 @@
 # 边说边指 · TASKS（v1.1 精简基线）
 
 > 依据：[PRD.md](./docs/point-speak/PRD.md) v1.1 / [TechStack.md](./docs/point-speak/TechStack.md) v1.1（2026-11-30）。分支 `feat/point-speak`，代码基线 `4a19c714`（工作树 `.worktrees/point-speak`）。
-> 协作：人主导核心判断、一手文档核查、样本取舍与 `≤1500` 字 `recipe.md`；Main 单写手串行实现；Codex Reviewer 每任务 1–2 轮聚焦 P0/P1 实质风险；Advisor 按需介入。
+> 协作：人主导核心判断、一手文档核查、样本取舍与 `≤1500` 字 `recipe.md`；Main 单写手串行实现；Codex Reviewer 每任务最多 5 轮、聚焦 P0/P1 实质风险（2026-11-30 用户调整，自 T03 起生效）；Advisor 按需介入。
 > 状态：`[ ]` 待办 · `[~]` 进行中 · `[x]` 已完成 · `[!]` 阻塞。运行缓存见 `.ai-workflow/`（已入 `.gitignore`，不入库）。
 
 ## 任务清单
