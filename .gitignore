@@ -14,3 +14,7 @@ orbital/
 docs/reports/artifacts/*
 !docs/reports/artifacts/README.md
 !docs/reports/artifacts/ARCHIVE-INDEX.json
+
+# 边说边指工作流运行状态与原始工具日志（脱敏结论进入 docs/evidence）
+.ai-workflow/
+.vercel/
