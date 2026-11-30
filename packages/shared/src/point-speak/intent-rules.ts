@@ -28,6 +28,8 @@ function colorName(word: string): string | null {
  */
 export function parseIntentByRule(transcript: string, mentions: readonly Mention[]): StructuredIntent | null {
   if (mentions.length === 0) return null;
+  // A question (「这个红色？」「改成蓝色吗」「什么颜色」) is never an edit command; leave it to the fallback/clarification.
+  if (/[？?]|吗|么|嘛/u.test(transcript)) return null;
   // Build the token string, replacing each mention's exact span.
   let tokens = '';
   let cursor = 0;

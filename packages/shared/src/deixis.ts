@@ -220,6 +220,9 @@ export function validateStructuredIntent(v: unknown, mentions: readonly Mention[
     if (op.kind === 'move_to' && roles.get(op.destinationMentionId as string) !== 'LOCATION') problems.push(`${where}.destinationMentionId must reference a LOCATION mention`);
   });
   if (v.parserSource !== undefined && v.parserSource !== 'deterministic-rule' && v.parserSource !== 'llm-fallback') problems.push('intent.parserSource is invalid');
+  // Every mention of the utterance must be explained; dropping one would let half a sentence execute.
+  const used = new Set(v.operations.flatMap((op: unknown) => (isObject(op) ? [op.targetMentionId, op.destinationMentionId] : [])));
+  for (const m of mentions) if (!used.has(m.id)) problems.push(`mention ${m.id} (${m.text}) is not used by any operation`);
   return problems;
 }
 

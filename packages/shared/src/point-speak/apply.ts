@@ -36,6 +36,30 @@ export type ApplyResult =
   | { status: 'rejected'; reason: string };
 
 /**
+ * Every binding of the turn must be resolved, and every operation must target exactly what its mentions resolved to
+ * (element id for the target, point for a move destination). A plan whose operations were altered after compilation,
+ * or that leaves an ambiguous mention behind, is refused here rather than trusted.
+ */
+function bindingGate(plan: EditPlan): string | null {
+  const byMention = new Map(plan.bindings.map(b => [b.mentionId, b]));
+  const pending = plan.bindings.find(b => b.status !== 'resolved');
+  if (pending) return `binding ${pending.mentionId} is ${pending.status}`;
+  for (const op of plan.operations) {
+    const target = byMention.get(op.targetMentionId);
+    if (target?.status !== 'resolved' || target.target.kind !== 'element' || target.target.elementId !== op.elementId) {
+      return `operation on ${op.elementId} does not match the binding of ${op.targetMentionId}`;
+    }
+    if (op.kind === 'move_to') {
+      const dest = byMention.get(op.destinationMentionId);
+      if (dest?.status !== 'resolved' || dest.target.kind !== 'location' || dest.target.point.x !== op.requestedPoint.x || dest.target.point.y !== op.requestedPoint.y) {
+        return `move destination does not match the binding of ${op.destinationMentionId}`;
+      }
+    }
+  }
+  return null;
+}
+
+/**
  * Validates everything first and only then builds the next snapshot, so a turn is applied completely or not at all.
  * `applied` holds receipts of plans already executed; replaying one returns its receipt instead of applying twice.
  */
@@ -45,13 +69,13 @@ export function applyEditPlan(scene: SceneSnapshot, plan: EditPlan, active: Acti
   if (!active) return { status: 'rejected', reason: 'no active turn' };
   if (active.cancelled) return { status: 'rejected', reason: 'turn was cancelled' };
   if (plan.turnId !== active.turnId) return { status: 'rejected', reason: `plan is for turn ${plan.turnId}, active turn is ${active.turnId}` };
-  if (plan.revision < active.revision) return { status: 'rejected', reason: `stale revision ${plan.revision} (current ${active.revision})` };
+  // Only the exact active revision may apply: older ones are late responses, newer ones were never activated locally.
+  if (plan.revision !== active.revision) return { status: 'rejected', reason: `${plan.revision < active.revision ? 'stale' : 'unactivated'} revision ${plan.revision} (active ${active.revision})` };
   if (plan.status !== 'ready') return { status: 'rejected', reason: `plan status is ${plan.status}` };
   if (plan.expectedSceneVersion !== scene.version) return { status: 'rejected', reason: `scene version changed (expected v${plan.expectedSceneVersion}, now v${scene.version})` };
   if (plan.operations.length === 0) return { status: 'rejected', reason: 'plan has no operations' };
-  if (plan.bindings.some(b => b.status !== 'resolved' && plan.operations.some(op => op.targetMentionId === b.mentionId || (op.kind === 'move_to' && op.destinationMentionId === b.mentionId)))) {
-    return { status: 'rejected', reason: 'an operation uses an unresolved binding' };
-  }
+  const gate = bindingGate(plan);
+  if (gate) return { status: 'rejected', reason: gate };
 
   const elements = new Map(scene.elements.map(e => [e.id, { ...e }]));
   const changes: ExecutionReceipt['changes'] = [];
@@ -68,7 +92,9 @@ export function applyEditPlan(scene: SceneSnapshot, plan: EditPlan, active: Acti
       const finitePoint = (p: ScenePoint) => Number.isFinite(p.x) && Number.isFinite(p.y);
       if (!finitePoint(op.requestedPoint) || !finitePoint(op.center)) return { status: 'rejected', reason: 'move target is not a finite point' };
       // Re-derive the clamp against the live snapshot instead of trusting the plan's numbers.
-      const { center, clamped } = clampCentre(scene, el, op.requestedPoint);
+      const placed = clampCentre(scene, el, op.requestedPoint);
+      if (!placed) return { status: 'rejected', reason: `element ${el.id} is larger than the canvas` };
+      const { center, clamped } = placed;
       const fromCenter = { x: el.x + el.width / 2, y: el.y + el.height / 2 };
       changes.push({ kind: 'move_to', elementId: el.id, fromCenter, toCenter: center, requestedPoint: op.requestedPoint, clamped });
       landingMarkers.push({ elementId: el.id, requestedPoint: op.requestedPoint, center, clamped });

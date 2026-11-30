@@ -75,15 +75,35 @@ describe('resolveMentions', () => {
     expect(targets(resolveMentions([mention(1, 'ENTITY', 1500)], dwell, scene, lookback))).toEqual(['btn-save']);
   });
 
-  it('marks an onset window split evenly across a switch as ambiguous, but accepts a dominant element', () => {
-    const h = track([[0, 'btn-buy'], [1000, 'btn-save']]);
-    expect(resolveMentions([mention(1, 'ENTITY', 1000)], h, scene, instant)[0].status).toBe('ambiguous');
-    expect(targets(resolveMentions([mention(1, 'ENTITY', 1030)], h, scene, instant))).toEqual(['btn-save']);
+  it('lookback marks an onset window split evenly across a switch as ambiguous, but accepts a dominant element', () => {
+    const h = track([[0, 'btn-buy'], [1030, 'btn-save']]);
+    expect(targets(resolveMentions([mention(1, 'ENTITY', 1000)], h, scene, lookback))).toEqual(['btn-buy']); // A holds 80% of ±50 ms
+    expect(resolveMentions([mention(1, 'ENTITY', 1025)], h, scene, lookback)[0].status).toBe('ambiguous'); // A 55% < 60%
+    expect(resolveMentions([mention(1, 'ENTITY', 1100)], h, scene, lookback)[0].status).toBe('ambiguous'); // B entered 70 ms ago after a long A dwell
+    expect(targets(resolveMentions([mention(1, 'ENTITY', 1030)], h, scene, instant))).toEqual(['btn-save']); // instant: state at t only
+  });
+
+  it('instant never uses samples after the onset', () => {
+    const h = track([[0, null], [1040, 'btn-save']]);
+    expect(targets(resolveMentions([mention(1, 'ENTITY', 1000)], h, scene, instant))).toEqual(['unresolved']);
+    expect(targets(resolveMentions([mention(1, 'LOCATION', 1000)], track([[1040, null]]), scene, instant))).toEqual(['unresolved']);
+  });
+
+  it('SC-05: a uniform fly-over ending on blank just before 这个 does not default to the last element', () => {
+    const h = track([[0, null], [1000, 'btn-buy'], [1040, 'btn-save'], [1080, 'btn-gift'], [1120, null]]);
+    const [b] = resolveMentions([mention(1, 'ENTITY', 1150)], h, scene, lookback);
+    expect(b.status).toBe('ambiguous');
+    expect(b.alternatives.map(a => (a.kind === 'element' ? a.elementId : ''))).toEqual(expect.arrayContaining(['btn-buy', 'btn-save', 'btn-gift']));
   });
 
   it('treats a location as ambiguous when the pointer swept far during the onset window', () => {
     const h = track([[0, null, { x: 100, y: 400 }], [990, null, { x: 300, y: 400 }], [1040, null, { x: 500, y: 400 }]]);
     expect(resolveMentions([mention(1, 'LOCATION', 1000)], h, scene, lookback)[0].status).toBe('ambiguous');
+    // A round trip back to the start must still offer the far point that caused the ambiguity.
+    const round = track([[0, null, { x: 20, y: 10 }], [960, null, { x: 500, y: 10 }], [990, null, { x: 20, y: 10 }]]);
+    const [b] = resolveMentions([mention(1, 'LOCATION', 1000)], round, scene, lookback);
+    expect(b.status).toBe('ambiguous');
+    expect(b.alternatives).toContainEqual({ kind: 'location', point: { x: 500, y: 10 } });
   });
 
   it('never uses pointer samples from another scene version, and reports missing word times', () => {
@@ -139,12 +159,39 @@ describe('compileEditPlan and applyEditPlan', () => {
     expect(applyEditPlan(scene, plan, { ...active, turnId: 't2' }, none)).toMatchObject({ status: 'rejected' });
     expect(applyEditPlan(scene, plan, { ...active, cancelled: true }, none)).toMatchObject({ status: 'rejected', reason: 'turn was cancelled' });
     expect(applyEditPlan(scene, plan, { ...active, revision: 1 }, none)).toMatchObject({ status: 'rejected', reason: expect.stringMatching(/stale revision/) });
+    const ahead = compileEditPlan(twoColours, plan.bindings, scene, { turnId: 't1', revision: 1 });
+    expect(applyEditPlan(scene, ahead, active, none)).toMatchObject({ status: 'rejected', reason: expect.stringMatching(/unactivated revision/) });
+  });
+
+  it('refuses operations that do not match their resolved bindings', () => {
+    const plan = compileEditPlan(twoColours, [resolvedEl(1, 'btn-buy'), resolvedEl(2, 'btn-save')], scene, { turnId: 't1', revision: 0 });
+    const retargeted = { ...plan, operations: [{ ...plan.operations[0], elementId: 'btn-gift' }, plan.operations[1]] };
+    expect(applyEditPlan(scene, retargeted, active, none)).toMatchObject({ status: 'rejected', reason: expect.stringMatching(/does not match/) });
+    expect(applyEditPlan(scene, { ...plan, bindings: [] }, active, none)).toMatchObject({ status: 'rejected' });
+    expect(applyEditPlan(scene, { ...plan, bindings: [resolvedAt(1, BLANK), resolvedEl(2, 'btn-save')] }, active, none)).toMatchObject({ status: 'rejected' });
+    expect(applyEditPlan(scene, { ...plan, bindings: [...plan.bindings, ambiguous(3, ['btn-gift', 'btn-buy'])] }, active, none)).toMatchObject({ status: 'rejected', reason: expect.stringMatching(/ambiguous/) });
+    const move = compileEditPlan(moveIntent, [resolvedEl(1, 'btn-gift'), resolvedAt(2, { x: 300, y: 300 })], scene, { turnId: 't1', revision: 0 });
+    const moved = { ...move, operations: move.operations.map(op => (op.kind === 'move_to' ? { ...op, requestedPoint: { x: 10, y: 10 } } : op)) };
+    expect(applyEditPlan(scene, moved, active, none)).toMatchObject({ status: 'rejected', reason: expect.stringMatching(/destination/) });
+  });
+
+  it('does not commit half a sentence when the intent leaves a mention unused', () => {
+    const firstOnly: StructuredIntent = { parserSource: 'llm-fallback', operations: [twoColours.operations[0]] };
+    const plan = compileEditPlan(firstOnly, [resolvedEl(1, 'btn-buy'), ambiguous(2, ['btn-buy', 'btn-save'])], scene, { turnId: 't1', revision: 0 });
+    expect(plan.status).toBe('unresolved');
+    expect(plan.issues.join()).toMatch(/t1:m2 is not used/);
+  });
+
+  it('refuses a move whose element cannot fit inside the canvas', () => {
+    const tiny = { ...scene, width: 80 };
+    const plan = compileEditPlan(moveIntent, [resolvedEl(1, 'btn-buy'), resolvedAt(2, { x: 40, y: 300 })], tiny, { turnId: 't1', revision: 0 });
+    expect(plan).toMatchObject({ status: 'unresolved', issues: [expect.stringMatching(/larger than the canvas/)] });
   });
 
   it('applies nothing when any operation of the turn is invalid', () => {
     const plan = compileEditPlan(twoColours, [resolvedEl(1, 'btn-buy'), resolvedEl(2, 'btn-save')], scene, { turnId: 't1', revision: 0 });
-    const broken = { ...plan, operations: [plan.operations[0], { ...plan.operations[1], elementId: 'ghost' }] };
-    expect(applyEditPlan(scene, broken, active, none)).toMatchObject({ status: 'rejected', reason: 'element ghost does not exist' });
+    const ghostScene = { ...scene, elements: scene.elements.filter(e => e.id !== 'btn-save') };
+    expect(applyEditPlan(ghostScene, plan, active, none)).toMatchObject({ status: 'rejected', reason: 'element btn-save does not exist' });
   });
 
   it('undo restores the whole previous turn under a new version, so the old plan can no longer apply', () => {

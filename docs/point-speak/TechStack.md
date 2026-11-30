@@ -235,8 +235,9 @@ interface Mention {
   charStart: number;
   charEnd: number;
   role: "ENTITY" | "LOCATION";
-  startTimeMs: number | null;
-  uncertaintyMs: number | null;
+  text: string;                 // 原文指代词（如「这个」「这里」），便于诊断与澄清文案
+  startTimeMs: number | null;   // 页面时间轴上的指代起点（provider 偏移本身，不后移）
+  uncertaintyMs: number | null; // 对称半窗：逐字返回取 provider 粒度（M0 实测 100ms），合词内插取整词时长
 }
 
 type Target =
@@ -303,6 +304,7 @@ interface EditPlan {
   intent: StructuredIntent;
   bindings: Binding[];
   operations: EditOp[];
+  issues: string[];             // 非 ready 时的原因（未用到的指代、角色不符、超出画布等），ready 时为空
 }
 
 interface AlignmentResponse {

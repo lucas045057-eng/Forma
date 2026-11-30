@@ -54,6 +54,9 @@ describe('contracts', () => {
     expect(validateStructuredIntent({ operations: [{ kind: 'set_background', targetMentionId: 'm1', color: 'url(evil)' }] }, mentions).join()).toMatch(/colour/);
     expect(validateStructuredIntent({ operations: [{ kind: 'delete', targetMentionId: 'm1' }] }, mentions).join()).toMatch(/not supported/);
     expect(validateStructuredIntent({ operations: [] }, mentions)).toEqual(['intent has no operations']);
+    // A model that returns only part of the sentence leaves a mention unexplained.
+    const two = [{ id: 'm1', role: 'ENTITY', text: '这个' }, { id: 'm2', role: 'ENTITY', text: '那个' }] as Mention[];
+    expect(validateStructuredIntent({ operations: [{ kind: 'set_background', targetMentionId: 'm1', color: 'red' }] }, two).join()).toMatch(/m2 .* not used/);
   });
 
   it('normalises only palette names and hex colours, and picks a readable foreground', () => {
@@ -76,10 +79,10 @@ describe('mentions', () => {
     expect(spans[18]).toMatchObject({ text: '里。', charStart: 20, charEnd: 22, startOffsetMs: 6700 });
   });
 
-  it('keeps repeated 这个 apart, finds 这里 as a location, and centres the onset in the 100 ms quantum', () => {
+  it('keeps repeated 这个 apart, finds 这里 as a location, and uses the provider onset with ±quantum uncertainty', () => {
     const mentions = mentionsOf(R1_TEXT, R1_WORDS);
     expect(mentions.map(m => [m.text, m.role, m.charStart, m.startTimeMs, m.uncertaintyMs])).toEqual([
-      ['这个', 'ENTITY', 0, 850, 50], ['这个', 'ENTITY', 7, 3050, 50], ['这个', 'ENTITY', 15, 5350, 50], ['这里', 'LOCATION', 19, 6550, 50],
+      ['这个', 'ENTITY', 0, 800, 100], ['这个', 'ENTITY', 7, 3000, 100], ['这个', 'ENTITY', 15, 5300, 100], ['这里', 'LOCATION', 19, 6500, 100],
     ]);
     expect(new Set(mentions.map(m => m.id)).size).toBe(4);
   });
@@ -91,6 +94,13 @@ describe('mentions', () => {
     expect(warnings).toHaveLength(2);
   });
 
+  it('drops the time of a search-located word whose text occurs again, instead of moving it to the wrong 这', () => {
+    const text = '这个红，这个蓝';
+    const { spans } = providerWordsToSpans(text, [{ text: '这', startIndex: 99, endIndex: 102, startOffsetMs: 1500, endOffsetMs: 1600 }]);
+    expect(spans[0]).toMatchObject({ charStart: 0, startOffsetMs: null, source: 'missing' });
+    expect(extractMentions(text, spans, turn).map(m => m.startTimeMs)).toEqual([null, null]);
+  });
+
   it('interpolates and widens the onset inside a multi-character word, and leaves missing times null', () => {
     const text = '把这个挪到这里';
     const spans = providerWordsToSpans(text, [
@@ -99,9 +109,14 @@ describe('mentions', () => {
       { text: '这里', startIndex: 15, endIndex: 21, startOffsetMs: 2000, endOffsetMs: 2200 },
     ]).spans;
     const [entity, place] = extractMentions(text, spans, turn);
-    expect(entity.startTimeMs).toBeCloseTo(1000 + 600 / 3 + 300); // interpolated onset + half of the widened 600 ms window
-    expect(entity.uncertaintyMs).toBe(300);
-    expect(place).toMatchObject({ role: 'LOCATION', startTimeMs: 2050, uncertaintyMs: 50 });
+    expect(entity.startTimeMs).toBeCloseTo(1000 + 600 / 3); // interpolated inside the word, never shifted later
+    expect(entity.uncertaintyMs).toBe(600); // the whole word duration
+    expect(place).toMatchObject({ role: 'LOCATION', startTimeMs: 2000, uncertaintyMs: 100 });
+    // A long merged word: the estimate must stay inside the word span.
+    const merged = providerWordsToSpans('帮我把这个', [{ text: '帮我把这个', startIndex: 0, endIndex: 15, startOffsetMs: 1000, endOffsetMs: 1600 }]).spans;
+    const [m] = extractMentions('帮我把这个', merged, turn);
+    expect(m.startTimeMs!).toBeGreaterThanOrEqual(1000);
+    expect(m.startTimeMs!).toBeLessThan(1600);
     expect(extractMentions('这个', [], turn)[0]).toMatchObject({ startTimeMs: null, uncertaintyMs: null });
   });
 
@@ -141,5 +156,7 @@ describe('deterministic intent rules', () => {
     expect(parse('把这里改成红色')).toBeNull(); // a location cannot be recoloured
     expect(parse('这个改得好看一点')).toBeNull(); // outside the grammar
     expect(parse('改成红色')).toBeNull(); // no mention at all
+    expect(parse('这个红色？那个蓝色？')).toBeNull(); // a question is not a command
+    expect(parse('这个改成蓝色吗')).toBeNull();
   });
 });

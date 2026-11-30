@@ -38,17 +38,21 @@ export function providerWordsToSpans(transcript: string, words: readonly Provide
     let start = w.startIndex != null ? table.get(w.startIndex) : undefined;
     let end = w.endIndex != null ? table.get(w.endIndex) : undefined;
     const valid = start !== undefined && end !== undefined && start >= cursor && end > start && transcript.slice(start, end) === w.text;
+    let positionCertain = true;
     if (!valid) {
       const found = w.text ? transcript.indexOf(w.text, cursor) : -1;
       if (found < 0) { warnings.push(`word[${i}]「${w.text}」could not be located in the transcript; dropped`); return; }
       start = found; end = found + w.text.length;
-      warnings.push(`word[${i}]「${w.text}」byte span invalid; located by in-order search`);
+      // If the text occurs again later, the search may have picked the wrong occurrence: keep the span but never
+      // attach this word's time to it (a wrong 「这」 would inherit another mention's onset).
+      positionCertain = transcript.indexOf(w.text, found + 1) < 0;
+      warnings.push(`word[${i}]「${w.text}」byte span invalid; located by in-order search${positionCertain ? '' : ' (not unique: time dropped)'}`);
     }
-    const timed = w.startOffsetMs != null && Number.isFinite(w.startOffsetMs);
+    const timed = positionCertain && w.startOffsetMs != null && Number.isFinite(w.startOffsetMs);
     spans.push({
       text: w.text, charStart: start!, charEnd: end!,
       startOffsetMs: timed ? w.startOffsetMs : null,
-      endOffsetMs: w.endOffsetMs != null && Number.isFinite(w.endOffsetMs) ? w.endOffsetMs : null,
+      endOffsetMs: timed && w.endOffsetMs != null && Number.isFinite(w.endOffsetMs) ? w.endOffsetMs : null,
       source: timed ? 'provider-offset' : 'missing',
     });
     cursor = end!;
@@ -79,7 +83,10 @@ const roleOf = (second: string): MentionRole => (second === '个' ? 'ENTITY' : '
 export interface ExtractOptions {
   turnId: string;
   revision: number;
-  /** Provider offset quantum (M0: 100 ms). The onset lies in [offset, offset + quantum). */
+  /**
+   * Provider offset granularity (M0 observed 100 ms steps; whether they are floored or rounded is not documented).
+   * The reported offset is used as the onset and the quantum as a symmetric ± uncertainty, which covers both.
+   */
   quantumMs?: number;
   /** Known extra uncertainty (clock mapping etc.) added to the half-window. */
   extraUncertaintyMs?: number;
@@ -89,8 +96,9 @@ export interface ExtractOptions {
 
 /**
  * Finds 这个/那个 (ENTITY) and 这里/那里/这儿/那儿 (LOCATION) in transcript order. Repeated words are kept
- * as separate mentions. The onset comes from the word span containing the first character: exact when the
- * span starts there (per-character providers), interpolated and widened when a multi-character word contains it.
+ * as separate mentions. The onset comes from the word span containing the first character: the provider offset
+ * itself when the span starts there (per-character providers); when a multi-character word contains it, a linear
+ * estimate inside the word with the whole word duration as uncertainty. The onset is never shifted later.
  */
 export function extractMentions(transcript: string, spans: readonly WordSpan[], options: ExtractOptions): Mention[] {
   const quantum = options.quantumMs ?? 100;
@@ -100,16 +108,16 @@ export function extractMentions(transcript: string, spans: readonly WordSpan[], 
     const charStart = match.index!;
     const span = spans.find(s => s.charStart <= charStart && charStart < s.charEnd);
     let onset: number | null = null;
-    let width = quantum;
+    let halfWindow = quantum;
     if (span?.startOffsetMs != null) {
       if (span.charStart === charStart) onset = span.startOffsetMs;
       else if (span.endOffsetMs != null) {
         const fraction = (charStart - span.charStart) / (span.charEnd - span.charStart);
         onset = span.startOffsetMs + fraction * (span.endOffsetMs - span.startOffsetMs);
-        width = Math.max(quantum, span.endOffsetMs - span.startOffsetMs);
+        halfWindow = Math.max(quantum, span.endOffsetMs - span.startOffsetMs);
       }
     }
-    const pageCentre = onset == null ? null : toPage(onset + width / 2);
+    const pageCentre = onset == null ? null : toPage(onset);
     mentions.push({
       id: `${options.turnId}:m${mentions.length + 1}`,
       turnId: options.turnId,
@@ -119,7 +127,7 @@ export function extractMentions(transcript: string, spans: readonly WordSpan[], 
       role: roleOf(match[2]),
       text: match[0],
       startTimeMs: pageCentre,
-      uncertaintyMs: pageCentre == null ? null : width / 2 + (options.extraUncertaintyMs ?? 0),
+      uncertaintyMs: pageCentre == null ? null : halfWindow + (options.extraUncertaintyMs ?? 0),
     });
   }
   return mentions;

@@ -5,17 +5,22 @@ export interface TurnRef { turnId: string; revision: number }
 
 export const planIdOf = (turn: TurnRef) => `${turn.turnId}:r${turn.revision}`;
 
-/** Centre that keeps the element fully inside the canvas; `clamped` tells whether the request was moved. */
-export function clampCentre(scene: SceneSnapshot, size: { width: number; height: number }, requested: ScenePoint): { center: ScenePoint; clamped: boolean } {
-  const clampAxis = (v: number, half: number, limit: number) => (2 * half >= limit ? limit / 2 : Math.min(Math.max(v, half), limit - half));
+/**
+ * Centre that keeps the element fully inside the canvas; `clamped` tells whether the request was moved.
+ * Returns null when the element cannot fit inside the canvas at all (no valid placement exists).
+ */
+export function clampCentre(scene: SceneSnapshot, size: { width: number; height: number }, requested: ScenePoint): { center: ScenePoint; clamped: boolean } | null {
+  if (size.width > scene.width || size.height > scene.height) return null;
+  const clampAxis = (v: number, half: number, limit: number) => Math.min(Math.max(v, half), limit - half);
   const center = { x: clampAxis(requested.x, size.width / 2, scene.width), y: clampAxis(requested.y, size.height / 2, scene.height) };
   return { center, clamped: Math.abs(center.x - requested.x) > 1e-6 || Math.abs(center.y - requested.y) > 1e-6 };
 }
 
 /**
- * Compiles operations from already-resolved bindings only; the model never picks targets here. Any ambiguous
- * binding used by an operation makes the whole turn `clarify` (nothing is applied partially); missing, unresolved
- * or role-mismatched bindings, unknown elements and invalid colours make it `unresolved`.
+ * Compiles operations from already-resolved bindings only; the model never picks targets here. `bindings` must hold
+ * one binding per mention of the turn. Any ambiguous binding used by an operation makes the whole turn `clarify`
+ * (nothing is applied partially); missing, unresolved or role-mismatched bindings, mentions no operation uses,
+ * unknown elements, elements that cannot fit and invalid colours make it `unresolved`.
  */
 export function compileEditPlan(intent: StructuredIntent, bindings: readonly Binding[], scene: SceneSnapshot, turn: TurnRef): EditPlan {
   const byMention = new Map(bindings.map(b => [b.mentionId, b]));
@@ -43,11 +48,16 @@ export function compileEditPlan(intent: StructuredIntent, bindings: readonly Bin
     } else {
       const destination = targetOf(op.destinationMentionId, 'location');
       if (el && destination?.kind === 'location') {
-        const { center, clamped } = clampCentre(scene, el, destination.point);
-        operations.push({ kind: 'move_to', targetMentionId: op.targetMentionId, destinationMentionId: op.destinationMentionId, elementId: el.id, requestedPoint: destination.point, center, clamped });
+        const placed = clampCentre(scene, el, destination.point);
+        if (!placed) issues.push(`element ${el.id} is larger than the canvas`);
+        else operations.push({ kind: 'move_to', targetMentionId: op.targetMentionId, destinationMentionId: op.destinationMentionId, elementId: el.id, requestedPoint: destination.point, ...placed });
       }
     }
   }
+  // Every mention of the turn must be explained by an operation; an intent that silently drops one (e.g. a model
+  // returning only the first of two clauses) must not commit half a sentence.
+  const referenced = new Set(intent.operations.flatMap(op => (op.kind === 'move_to' ? [op.targetMentionId, op.destinationMentionId] : [op.targetMentionId])));
+  for (const b of bindings) if (!referenced.has(b.mentionId)) issues.push(`mention ${b.mentionId} is not used by any operation`);
   const blocking = issues.filter(i => !i.endsWith('is ambiguous'));
   const status: EditPlan['status'] = blocking.length ? 'unresolved' : needsClarify ? 'clarify' : 'ready';
   return {

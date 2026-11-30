@@ -19,7 +19,7 @@ export interface ResolveConfig {
 }
 
 export const DEFAULT_RESOLVE_CONFIG: ResolveConfig = {
-  mode: 'bounded-lookback', lookbackMs: 1500, defaultUncertaintyMs: 50, dominance: 0.6,
+  mode: 'bounded-lookback', lookbackMs: 1500, defaultUncertaintyMs: 100, dominance: 0.6,
   recentEntryMs: 250, minDwellMs: 80, locationSpreadPx: 120, configVersion: 'v1',
 };
 
@@ -65,50 +65,46 @@ const location = (point: ScenePoint): Target => ({ kind: 'location', point });
 const distance = (a: ScenePoint, b: ScenePoint) => Math.hypot(a.x - b.x, a.y - b.y);
 const ranked = (cov: Map<string, number>) => [...cov.entries()].sort((a, b) => b[1] - a[1]);
 
+/**
+ * Baseline A (`instant`): only the pointer state in effect at the onset — no window, no history, no future samples.
+ * Candidate B (`bounded-lookback`): keeps a clear onset hit, but checks the onset uncertainty window and recent entry
+ * conflicts; when the onset has no element it searches [t − lookback, t + u]. Competing candidates → ambiguous.
+ */
 function resolveEntity(m: Mention, t: number, u: number, samples: readonly PointerSample[], scene: SceneSnapshot, config: ResolveConfig): Binding {
   const known = new Set(scene.elements.map(e => e.id));
-  const windowSegs = segments(samples, t - u, t + u).filter(s => !s.elementId || known.has(s.elementId));
-  const seqs = windowSegs.map(s => s.seq);
-  const cov = coverage(windowSegs);
-  const total = Math.max(2 * u, 1e-9);
   const centre = stateAt(samples, t);
   const centreId = centre?.elementId && known.has(centre.elementId) ? centre.elementId : null;
 
+  if (config.mode === 'instant') {
+    if (centreId) return { mentionId: m.id, status: 'resolved', target: element(centreId), alternatives: [], evidenceSeqs: [centre!.seq], reason: `pointer on ${centreId} at the onset` };
+    return { mentionId: m.id, status: 'unresolved', alternatives: [], evidenceSeqs: centre ? [centre.seq] : [], reason: centre ? 'pointer was not on an element at the onset' : 'no pointer sample before the onset' };
+  }
+
   if (centreId) {
+    const windowSegs = segments(samples, t - u, t + u).filter(s => !s.elementId || known.has(s.elementId));
+    const seqs = windowSegs.map(s => s.seq);
+    const cov = coverage(windowSegs);
+    const total = Math.max(2 * u, 1e-9);
     const share = u > 0 ? (cov.get(centreId) ?? 0) / total : 1;
     const others = ranked(cov).filter(([id]) => id !== centreId);
     if (others.length > 0 && share < config.dominance) {
       return { mentionId: m.id, status: 'ambiguous', alternatives: [element(centreId), ...others.map(([id]) => element(id))], evidenceSeqs: seqs, score: share,
         reason: `onset window ±${Math.round(u)} ms spans ${[centreId, ...others.map(([id]) => id)].join(', ')}; ${centreId} holds ${(share * 100).toFixed(0)}% (< ${config.dominance * 100}%)` };
     }
-    if (config.mode === 'bounded-lookback') {
-      const entry = entryTime(samples, t, centreId);
-      if (t - entry < config.recentEntryMs) {
-        const before = coverage(segments(samples, t - config.lookbackMs, entry)).entries();
-        const rivals = [...before].filter(([id, ms]) => id !== centreId && known.has(id) && ms >= config.minDwellMs);
-        if (rivals.length > 0) {
-          return { mentionId: m.id, status: 'ambiguous', alternatives: [element(centreId), ...rivals.map(([id]) => element(id))], evidenceSeqs: seqs,
-            reason: `${centreId} entered only ${Math.round(t - entry)} ms before the onset (< ${config.recentEntryMs} ms) after dwelling on ${rivals.map(([id, ms]) => `${id} ${Math.round(ms)} ms`).join(', ')}` };
-        }
+    const entry = entryTime(samples, t, centreId);
+    if (t - entry < config.recentEntryMs) {
+      const rivals = ranked(coverage(segments(samples, t - config.lookbackMs, entry))).filter(([id, ms]) => id !== centreId && known.has(id) && ms >= config.minDwellMs);
+      if (rivals.length > 0) {
+        return { mentionId: m.id, status: 'ambiguous', alternatives: [element(centreId), ...rivals.map(([id]) => element(id))], evidenceSeqs: seqs,
+          reason: `${centreId} entered only ${Math.round(t - entry)} ms before the onset (< ${config.recentEntryMs} ms) after dwelling on ${rivals.map(([id, ms]) => `${id} ${Math.round(ms)} ms`).join(', ')}` };
       }
     }
     return { mentionId: m.id, status: 'resolved', target: element(centreId), alternatives: [], evidenceSeqs: [centre!.seq, ...seqs], score: share,
       margin: others.length ? share - (others[0][1] / total) : share, reason: `pointer on ${centreId} at the onset` };
   }
 
-  // No element exactly at the onset: an element inside the onset window is still a direct (uncertain) hit.
-  const inWindow = ranked(cov);
-  if (inWindow.length === 1) {
-    return { mentionId: m.id, status: 'resolved', target: element(inWindow[0][0]), alternatives: [], evidenceSeqs: seqs, score: inWindow[0][1] / total,
-      reason: `onset centre is off-element; ${inWindow[0][0]} is the only element inside ±${Math.round(u)} ms` };
-  }
-  if (inWindow.length > 1) {
-    return { mentionId: m.id, status: 'ambiguous', alternatives: inWindow.map(([id]) => element(id)), evidenceSeqs: seqs,
-      reason: `onset centre is off-element; window spans ${inWindow.map(([id]) => id).join(', ')}` };
-  }
-  if (config.mode === 'instant') {
-    return { mentionId: m.id, status: 'unresolved', alternatives: [], evidenceSeqs: seqs, reason: centre ? 'pointer was not on an element at the onset' : 'no pointer sample before the onset' };
-  }
+  // No element at the onset: weigh every element touched in [t − lookback, t + u] (the window includes the onset
+  // uncertainty). One clear dwell wins; a single passed element wins; anything else is a conflict to clarify.
   const lookSegs = segments(samples, t - config.lookbackMs, t + u).filter(s => s.elementId && known.has(s.elementId));
   const recent = ranked(coverage(lookSegs));
   const dwelt = recent.filter(([, ms]) => ms >= config.minDwellMs);
@@ -116,41 +112,46 @@ function resolveEntity(m: Mention, t: number, u: number, samples: readonly Point
   const lookSeqs = lookSegs.map(s => s.seq);
   if (pick) {
     return { mentionId: m.id, status: 'resolved', target: element(pick[0]), alternatives: [], evidenceSeqs: lookSeqs, score: pick[1],
-      reason: `no target at the onset; ${pick[0]} ${dwelt.length ? `dwelt ${Math.round(pick[1])} ms` : `was the only element passed`} within the ${config.lookbackMs} ms lookback` };
+      reason: `no target at the onset; ${pick[0]} ${dwelt.length ? `dwelt ${Math.round(pick[1])} ms` : 'was the only element passed'} within the lookback window [−${config.lookbackMs}, +${Math.round(u)}] ms` };
   }
   if (recent.length > 1) {
     const candidates = dwelt.length > 1 ? dwelt : recent;
     return { mentionId: m.id, status: 'ambiguous', alternatives: candidates.map(([id]) => element(id)), evidenceSeqs: lookSeqs,
-      reason: `no target at the onset; lookback has competing ${candidates.map(([id, ms]) => `${id} ${Math.round(ms)} ms`).join(', ')}` };
+      reason: `no target at the onset; competing ${candidates.map(([id, ms]) => `${id} ${Math.round(ms)} ms`).join(', ')} within the lookback window [−${config.lookbackMs}, +${Math.round(u)}] ms` };
   }
   return { mentionId: m.id, status: 'unresolved', alternatives: [], evidenceSeqs: lookSeqs, reason: `no element at the onset or within the ${config.lookbackMs} ms lookback` };
 }
 
 function resolveLocation(m: Mention, t: number, u: number, samples: readonly PointerSample[], config: ResolveConfig): Binding {
   const centre = stateAt(samples, t);
+  if (config.mode === 'instant') {
+    if (centre?.point) return { mentionId: m.id, status: 'resolved', target: location(centre.point), alternatives: [], evidenceSeqs: [centre.seq], reason: 'pointer position at the onset' };
+    return { mentionId: m.id, status: 'unresolved', alternatives: [], evidenceSeqs: centre ? [centre.seq] : [], reason: 'no in-canvas pointer position at the onset' };
+  }
   const windowSegs = segments(samples, t - u, t + u);
   const seqs = windowSegs.map(s => s.seq);
   if (centre?.point) {
+    const c = centre.point;
     const points = windowSegs.map(s => s.point).filter((p): p is ScenePoint => p !== null);
-    const spread = Math.max(0, ...points.map(p => distance(p, centre.point!)));
+    const farthest = points.reduce((best, p) => (distance(p, c) > distance(best, c) ? p : best), c);
+    const spread = distance(farthest, c);
     if (spread <= config.locationSpreadPx) {
-      return { mentionId: m.id, status: 'resolved', target: location(centre.point), alternatives: [], evidenceSeqs: [centre.seq, ...seqs],
-        reason: `pointer at (${Math.round(centre.point.x)}, ${Math.round(centre.point.y)}) at the onset; moved ≤ ${Math.round(spread)} px within ±${Math.round(u)} ms` };
+      return { mentionId: m.id, status: 'resolved', target: location(c), alternatives: [], evidenceSeqs: [centre.seq, ...seqs],
+        reason: `pointer at (${Math.round(c.x)}, ${Math.round(c.y)}) at the onset; moved ≤ ${Math.round(spread)} px within ±${Math.round(u)} ms` };
     }
-    const first = points[0], last = points[points.length - 1];
-    const alternatives = [first, centre.point, last].filter((p, i, all) => all.findIndex(q => distance(p, q) < 1) === i).map(location);
+    // Offer the onset point, the point that caused the ambiguity, and the window's first/last positions (deduplicated).
+    const alternatives = [c, farthest, points[0], points[points.length - 1]]
+      .filter((p, i, all) => all.findIndex(q => distance(p, q) < 1) === i).map(location);
     return { mentionId: m.id, status: 'ambiguous', alternatives, evidenceSeqs: seqs,
       reason: `pointer moved ${Math.round(spread)} px (> ${config.locationSpreadPx} px) within the onset window ±${Math.round(u)} ms` };
   }
-  if (config.mode === 'bounded-lookback') {
-    const back = segments(samples, t - config.lookbackMs, t).filter(s => s.point);
-    const lastSeg = back[back.length - 1];
-    if (lastSeg?.point) {
-      return { mentionId: m.id, status: 'resolved', target: location(lastSeg.point), alternatives: [], evidenceSeqs: [lastSeg.seq],
-        reason: `pointer outside the canvas at the onset; last in-canvas point ${Math.round(t - lastSeg.end)} ms earlier within the lookback` };
-    }
+  const back = segments(samples, t - config.lookbackMs, t).filter(s => s.point);
+  const lastSeg = back[back.length - 1];
+  if (lastSeg?.point) {
+    return { mentionId: m.id, status: 'resolved', target: location(lastSeg.point), alternatives: [], evidenceSeqs: [lastSeg.seq],
+      reason: `pointer outside the canvas at the onset; last in-canvas point ${Math.round(t - lastSeg.end)} ms earlier within the lookback` };
   }
-  return { mentionId: m.id, status: 'unresolved', alternatives: [], evidenceSeqs: seqs, reason: 'no in-canvas pointer position at the onset' };
+  return { mentionId: m.id, status: 'unresolved', alternatives: [], evidenceSeqs: seqs, reason: 'no in-canvas pointer position at the onset or within the lookback' };
 }
 
 /**
