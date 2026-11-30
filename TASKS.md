@@ -21,7 +21,7 @@
   - `compileEditPlan`、`applyEditPlan`（产出边界钳制后的 `center`、`requestedPoint` 与可视化落点 `landingMarkers`，校验 `sceneVersion` / `turnId` / `planId` 去重，整轮原子提交与单轮快照撤销）及无重转写澄清闭环 `confirmCandidate`。
 - **门禁**：`pnpm --filter @spatial/shared typecheck && pnpm --filter @spatial/shared test`（覆盖元素上取 `point`、`A→B→A`、离开回看、多元素划过歧义、版本过期、重复提交、澄清确认不重转写）。
 
-### [~] T03 音频采集、16kHz 强制重采样、同页时钟映射与音轨/VAD 早测
+### [!] T03 音频采集、16kHz 强制重采样、同页时钟映射与音轨/VAD 早测
 - **文件**：`apps/studio/src/point-speak/audio/{capture-worklet,ring-buffer,resample-16k,wav,clock-map,vad}.ts`、`apps/studio/src/point-speak/{pointer-tracker,turn-coordinator,trace}.ts` 及单测。
 - **产出**：
   - 20s 音频环形缓冲（含 200ms 前保护垫 / 150ms 后保护垫）；
