@@ -55,9 +55,17 @@ async function postJson<T>(path: string, body: unknown, timeoutMs: number, signa
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 /** Minimal shape check so a malformed 200 fails the turn instead of breaking the engine. */
 export function assertAlignmentResponse(v: unknown): asserts v is AlignmentResponse {
+  // Every field the engine, clarification UI and diagnostics read is checked here, before anything enters state.
   const plan = isObj(v) ? v.plan : null;
-  const ok = isObj(v) && isObj(plan) && typeof plan.turnId === 'string' && typeof plan.revision === 'number' && ['ready', 'clarify', 'unresolved'].includes(plan.status as string)
-    && Array.isArray(plan.bindings) && Array.isArray(plan.operations) && isObj(plan.intent) && Array.isArray(v.mentions) && typeof v.rawTranscript === 'string' && isObj(v.diagnostics);
+  const provider = isObj(v) ? v.provider : null;
+  const diagnostics = isObj(v) ? v.diagnostics : null;
+  const ok = isObj(v) && isObj(plan) && typeof plan.planId === 'string' && typeof plan.turnId === 'string' && typeof plan.revision === 'number'
+    && typeof plan.expectedSceneVersion === 'number' && ['ready', 'clarify', 'unresolved'].includes(plan.status as string)
+    && Array.isArray(plan.bindings) && Array.isArray(plan.operations) && Array.isArray(plan.issues) && isObj(plan.intent) && Array.isArray(plan.intent.operations)
+    && Array.isArray(v.mentions) && v.mentions.every(m => isObj(m) && typeof m.id === 'string' && typeof m.text === 'string')
+    && Array.isArray(v.words) && typeof v.rawTranscript === 'string' && typeof v.normalizedTranscript === 'string'
+    && isObj(provider) && ['routeMode', 'timingProvider', 'timingModel', 'intentParser'].every(k => typeof provider[k] === 'string')
+    && isObj(diagnostics) && typeof diagnostics.timingRequestMs === 'number' && typeof diagnostics.intentRequestMs === 'number' && Array.isArray(diagnostics.warnings);
   if (!ok) throw new PointSpeakApiError(502, 'BAD_RESPONSE', '服务端响应缺少必要字段');
 }
 

@@ -2,7 +2,7 @@
 // coordinator → clip upload → plan → applyEditPlan (the single commit gate) or clarification → confirmCandidate.
 // UI subscribes to immutable views. All side effects go through injectable deps so the flow is unit-testable.
 import { applyEditPlan, commitScene, confirmCandidate, createSceneHistory, resetScene, undoLastTurn, type ExecutionReceipt, type LandingMarker, type PendingTurn, type SceneHistory } from '@spatial/shared/point-speak';
-import type { AlignmentResponse, EditPlan, Target } from '@spatial/shared/deixis';
+import type { AlignmentResponse, EditPlan, SceneSnapshot, Target } from '@spatial/shared/deixis';
 import { CapturePipeline, type PipelineEvent } from './audio/capture-pipeline.ts';
 import { frameToPageTimeMs } from './audio/clock-map.ts';
 import type { CaptureBlock, CaptureHandle } from './audio/capture-worklet.ts';
@@ -18,7 +18,7 @@ export interface EngineDeps {
   alignAndEdit(request: AlignRequest, signal: AbortSignal): Promise<AlignmentResponse>;
   leaveSession(token: string): Promise<unknown>;
   leaveSessionBeacon(token: string): boolean;
-  startRtc(session: SessionInfo, onState: (state: RtcState, detail?: string) => void): Promise<RtcHandle>;
+  startRtc(session: SessionInfo, onState: (state: RtcState, detail?: string) => void, signal?: AbortSignal): Promise<RtcHandle>;
   startCapture(track: MediaStreamTrack, onBlock: (b: CaptureBlock) => void, onState: (s: AudioContextState) => void): Promise<CaptureHandle>;
   now(): number;
   /** Wall clock (epoch ms) for session expiry; defaults to Date.now. */
@@ -40,6 +40,8 @@ export interface TurnRecord {
   request: Omit<AlignRequest, 'sessionToken'> | null;
   alignment: AlignmentResponse | null;
   receipt: ExecutionReceipt | null;
+  /** The scene produced by this turn's commit (not whatever is current at export time). */
+  sceneAfter: SceneSnapshot | null;
   /** The plan actually executed (after clarification), or the last plan if nothing ran. */
   finalPlan: EditPlan | null;
   outcome: string;
@@ -81,6 +83,7 @@ export class PointSpeakEngine {
   private landingTimer: ReturnType<typeof setTimeout> | null = null;
   private applied = new Map<string, ExecutionReceipt>();
   private generation = 0;
+  private startAbort: AbortController | null = null;
   private expiry: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly deps: EngineDeps) {
@@ -99,12 +102,14 @@ export class PointSpeakEngine {
     // it created instead of going live (e.g. pagehide or 停止 while the session request is still pending).
     const gen = ++this.generation;
     const current = () => gen === this.generation;
+    const abort = new AbortController();
+    this.startAbort = abort;
     this.set({ connection: 'starting', error: null, status: '正在连接…' });
     let session: SessionInfo | null = null, rtc: RtcHandle | null = null, capture: CaptureHandle | null = null;
     try {
       session = await this.deps.createSession();
       if (!current()) throw new Superseded();
-      rtc = await this.deps.startRtc(session, (state, detail) => this.onRtcState(gen, state, detail));
+      rtc = await this.deps.startRtc(session, (state, detail) => this.onRtcState(gen, state, detail), abort.signal);
       if (!current()) throw new Superseded();
       capture = await this.deps.startCapture(rtc.track, b => this.onBlock(b), s => { if (s !== 'running' && this.pipeline) this.onPipeline([this.pipeline.invalidate(`AudioContext ${s}`, this.pipeline.ring.availableTo ?? 0)]); });
       if (!current()) throw new Superseded();
@@ -112,10 +117,11 @@ export class PointSpeakEngine {
       await capture?.stop().catch(() => undefined);
       await rtc?.stop().catch(() => undefined);
       if (session) await this.deps.leaveSession(session.sessionToken).catch(() => undefined);
-      if (error instanceof Superseded) return;
+      if (error instanceof Superseded || abort.signal.aborted) return;
       if (current()) this.set({ connection: 'error', error: `无法开始：${error instanceof Error ? error.message : String(error)}`, status: '未开始' });
       return;
     }
+    this.startAbort = null;
     this.session = session; this.rtc = rtc; this.capture = capture;
     this.pipeline = new CapturePipeline(capture.sampleRate);
     this.turnConfig = { ...DEFAULT_TURN_CONFIG, sampleRate: capture.sampleRate };
@@ -130,6 +136,7 @@ export class PointSpeakEngine {
   async stop(): Promise<void> {
     if (this.view.connection === 'idle' || this.view.connection === 'stopping') return;
     this.generation++;
+    this.startAbort?.abort();
     this.set({ connection: 'stopping' });
     this.dispatch({ type: 'session-stop' });
     await this.teardown();
@@ -148,12 +155,20 @@ export class PointSpeakEngine {
   private onRtcState(gen: number, state: RtcState, detail?: string): void {
     if (gen !== this.generation) return;
     this.set({ rtc: state });
+    if ((state === 'failed' || state === 'disconnected') && this.view.connection === 'starting') {
+      // Lost while still starting: cancel the start (it cleans up what it created) and report it.
+      this.generation++;
+      this.startAbort?.abort();
+      this.set({ connection: 'error', error: `RTC 连接失败${detail ? `（${detail}）` : ''}，请重新开始`, status: STATUS.idle });
+      return;
+    }
     if (state === 'failed' || (state === 'disconnected' && this.view.connection === 'live')) void this.end(`RTC 连接已断开${detail ? `（${detail}）` : ''}，请重新开始`);
   }
 
   /** pagehide: freeze everything at once, release the remote session with a beacon, and show the stopped state. */
   pageHide(): void {
     this.generation++;
+    this.startAbort?.abort();
     if (this.session) this.deps.leaveSessionBeacon(this.session.sessionToken);
     this.session = null;
     this.dispatch({ type: 'session-stop' });
@@ -249,7 +264,7 @@ export class PointSpeakEngine {
       turnId, revision, configVersion: this.deps.configVersion, audio: { wavBase64: clip.wavBase64, meta: clip.meta },
       pointer: this.pointer.between(window.from, window.to), scene: this.view.scene.current,
     };
-    const record: TurnRecord = { turnId, sealReason, window, request, alignment: null, receipt: null, finalPlan: null, outcome: 'processing', terminal: null, timings: { resampleMs: Math.round(clip.resampleMs), wavBytes: clip.wavBytes } };
+    const record: TurnRecord = { turnId, sealReason, window, request, alignment: null, receipt: null, sceneAfter: null, finalPlan: null, outcome: 'processing', terminal: null, timings: { resampleMs: Math.round(clip.resampleMs), wavBytes: clip.wavBytes } };
     this.set({ last: record, receipt: '', transcript: '' });
     const controller = new AbortController();
     this.inflight = controller;
@@ -263,6 +278,15 @@ export class PointSpeakEngine {
       return;
     }
     if (this.inflight === controller) this.inflight = null;
+    try {
+      this.handleResponse(alignment, record, turnId, revision, sealedAt);
+    } catch (error) {
+      // Defence in depth: an unexpected response must fail this turn, never leave it stuck in processing.
+      this.dispatch({ type: 'response', turnId, revision, outcome: 'failed', message: `响应处理失败：${error instanceof Error ? error.message : String(error)}` });
+    }
+  }
+
+  private handleResponse(alignment: AlignmentResponse, record: TurnRecord, turnId: string, revision: number, sealedAt: number): void {
     const latency = Math.round(this.deps.now() - sealedAt);
     const timings = { ...record.timings, responseLatencyMs: latency, timingRequestMs: alignment.diagnostics.timingRequestMs, intentRequestMs: alignment.diagnostics.intentRequestMs };
     const plan = alignment.plan;
@@ -283,7 +307,7 @@ export class PointSpeakEngine {
     if (result.status === 'duplicate') { this.dispatch({ type: 'applied', turnId: plan.turnId, revision: plan.revision }); return; }
     this.applied.set(plan.planId, result.receipt);
     const receipt = describeReceipt(result.receipt);
-    this.set({ scene: commitScene(this.view.scene, result.nextScene), receipt, landing: result.landingMarkers, last: this.view.last && this.view.last.turnId === plan.turnId ? { ...this.view.last, receipt: result.receipt, finalPlan: plan, outcome: 'applied' } : this.view.last });
+    this.set({ scene: commitScene(this.view.scene, result.nextScene), receipt, landing: result.landingMarkers, last: this.view.last && this.view.last.turnId === plan.turnId ? { ...this.view.last, receipt: result.receipt, sceneAfter: result.nextScene, finalPlan: plan, outcome: 'applied' } : this.view.last });
     this.flashLanding();
     this.dispatch({ type: 'applied', turnId: plan.turnId, revision: plan.revision, message: receipt });
     this.set({ receipt });

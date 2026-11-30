@@ -19,7 +19,7 @@ export function DiagnosticsPanel({ last, pointer, scene, configVersion }: Props)
       scene: last.request?.scene ?? scene, audio: last.request?.audio.meta ?? null, audioWavBase64: last.request?.audio.wavBase64 ?? null,
       pointer: includeFullPointer ? pointer.all() : last.request?.pointer ?? [], turnWindowMs: last.window,
       alignment: last.alignment, receipt: last.receipt, outcome: last.outcome, timings: last.timings,
-      extra: { finalPlan: last.finalPlan, terminal: last.terminal, sceneAfter: last.receipt ? scene : null },
+      extra: { finalPlan: last.finalPlan, terminal: last.terminal, sceneAfter: last.sceneAfter },
     }, { exportedAt: new Date().toISOString(), includeAudio, includeFullPointer });
     const url = URL.createObjectURL(new Blob([JSON.stringify(trace, null, 2)], { type: 'application/json' }));
     const a = document.createElement('a');

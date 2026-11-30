@@ -43,6 +43,8 @@ function harness(respond: (req: AlignRequest) => Promise<AlignmentResponse>, ses
   };
   return { deps, calls, feed };
 }
+/** Harness with some deps replaced. */
+const withDeps = (h: ReturnType<typeof harness>, overrides: Partial<EngineDeps>) => ({ ...h, deps: { ...h.deps, ...overrides } });
 
 const twoColours = (req: AlignRequest, status: 'ready' | 'clarify'): AlignmentResponse => {
   const intent: StructuredIntent = { parserSource: 'deterministic-rule', operations: [{ kind: 'set_background', targetMentionId: `${req.turnId}:m1`, color: 'red' }] };
@@ -235,5 +237,83 @@ describe('api.ts boundary', () => {
     await expect(alignAndEdit(request('A'))).rejects.toMatchObject({ code: 'BAD_RESPONSE' });
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ plan: { turnId: 't', revision: 0, status: 'ready', bindings: [], operations: [], intent: {} }, mentions: [], rawTranscript: '' }), { status: 200 })));
     await expect(alignAndEdit(request('A'))).rejects.toMatchObject({ code: 'BAD_RESPONSE' });
+  });
+});
+
+describe('T04 round-2 tail fixes', () => {
+  it('停止 while RTC join is pending aborts the start: the RTC start sees the abort and capture never starts', async () => {
+    let signal: AbortSignal | undefined;
+    let finishJoin: (() => void) | null = null;
+    let captureStarts = 0;
+    const base = harness(async req => twoColours(req, 'ready'));
+    const h = withDeps(base, {
+      startRtc: (_s, _onState, sig) => { signal = sig; return new Promise((resolve, reject) => { finishJoin = () => (sig?.aborted ? reject(new DOMException('x', 'AbortError')) : resolve({ track: {} as MediaStreamTrack, stop: async () => undefined })); }); },
+      startCapture: async () => { captureStarts++; throw new Error('must not start'); },
+    });
+    const engine = new PointSpeakEngine(h.deps);
+    const starting = engine.start();
+    await vi.advanceTimersByTimeAsync(0);
+    await engine.stop();
+    expect(signal?.aborted).toBe(true);
+    finishJoin!();
+    await starting;
+    expect(engine.getView().connection).toBe('idle');
+    expect(captureStarts).toBe(0);
+  });
+
+  it('an RTC drop while capture is still starting fails the start instead of going live', async () => {
+    let finishCapture: (() => void) | null = null;
+    let captureStopped = 0;
+    const base = harness(async req => twoColours(req, 'ready'));
+    const h = withDeps(base, {
+      startCapture: () => new Promise(resolve => { finishCapture = () => resolve({ context: { currentTime: 0 } as AudioContext, sampleRate: RATE, stop: async () => { captureStopped++; } }); }),
+    });
+    const engine = new PointSpeakEngine(h.deps);
+    const starting = engine.start();
+    await vi.advanceTimersByTimeAsync(0);
+    base.calls.rtcState!('disconnected', 'NETWORK_ERROR');
+    expect(engine.getView()).toMatchObject({ connection: 'error', error: expect.stringMatching(/RTC 连接失败/) });
+    finishCapture!();
+    await starting;
+    expect(engine.getView().connection).toBe('error');
+    expect(captureStopped).toBe(1);
+    expect(base.calls.leave).toBe(1);
+  });
+
+  it('responses missing plan.issues or provider are rejected at the boundary; an unexpected one still fails the turn', async () => {
+    vi.stubGlobal('fetch', vi.fn());
+    const req: AlignRequest = { sessionToken: 's', turnId: 'turn-1', revision: 0, configVersion: 'v1', audio: { wavBase64: 'A', meta: {} as AlignRequest['audio']['meta'] }, pointer: [], scene: INITIAL_SCENE };
+    const good = twoColours(req, 'ready');
+    const { issues: _issues, ...planWithoutIssues } = good.plan;
+    const { provider: _provider, ...withoutProvider } = good;
+    for (const body of [{ ...good, plan: planWithoutIssues }, withoutProvider]) {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(body), { status: 200 })));
+      await expect(alignAndEdit(req)).rejects.toMatchObject({ code: 'BAD_RESPONSE' });
+    }
+    vi.unstubAllGlobals();
+    // Engine defence in depth: a response object that slipped past (here: no issues array) fails the turn.
+    let n = 0;
+    const h = harness(async r => { const ok = twoColours(r, 'ready'); if (n++ === 0) { const { issues: _i, ...p } = ok.plan; return { ...ok, plan: { ...p, status: 'unresolved' } } as unknown as AlignmentResponse; } return ok; });
+    const engine = new PointSpeakEngine(h.deps);
+    await engine.start();
+    await h.feed([[0.5, 0], [1, 0.3], [1, 0]]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(engine.getView().turn.phase).toBe('listening');
+    await h.feed([[1, 0.3], [1, 0]]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(engine.getView().scene.current.version).toBe(1);
+  });
+
+  it('the turn record keeps the scene its commit produced, also after undo', async () => {
+    const h = harness(async req => twoColours(req, 'ready'));
+    const engine = new PointSpeakEngine(h.deps);
+    await engine.start();
+    await h.feed([[0.5, 0], [1, 0.3], [1, 0]]);
+    await vi.advanceTimersByTimeAsync(10);
+    engine.undo();
+    const last = engine.getView().last!;
+    expect(last.sceneAfter).toMatchObject({ version: 1 });
+    expect(last.sceneAfter!.elements.find(e => e.id === 'btn-save')!.background).toBe('#d64541');
+    expect(engine.getView().scene.current.version).toBe(2);
   });
 });
