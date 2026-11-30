@@ -99,7 +99,7 @@ check('endpoint identity recorded', report.intentEndpoint?.endpoint === `http://
 check('failing endpoint exits 1', r.code === 1);
 
 // 5. Agora --only=agora requires GEMINI_API_KEY when join is enabled, but passes with --skip-agora-join on 4 Agora vars.
-const agora4Vars = `AGORA_APP_ID=95b60794d09c4a36ac90d9716e7a7b95\nAGORA_APP_CERTIFICATE=0123456789abcdef0123456789abcdef\nAGORA_CUSTOMER_ID=cid_secret_12345\nAGORA_CUSTOMER_SECRET=csec_secret_67890\nAGORA_REST_BASE_URL=http://127.0.0.1:${port}/agora\n`;
+const agora4Vars = `AGORA_APP_ID=0123456789abcdef0123456789abcdef\nAGORA_APP_CERTIFICATE=0123456789abcdef0123456789abcdef\nAGORA_CUSTOMER_ID=cid_secret_12345\nAGORA_CUSTOMER_SECRET=csec_secret_67890\nAGORA_REST_BASE_URL=http://127.0.0.1:${port}/agora\n`;
 out = path.join(tmp, 'agora-missing-gemini');
 r = await run(['--env', envFile('agora4.env', agora4Vars), '--out', out, '--only=agora']);
 check('--only=agora without GEMINI_API_KEY fails env and join', r.code === 1 && /missing for agora: GEMINI_API_KEY/.test(r.out));
