@@ -12,6 +12,7 @@ import { performance } from 'node:perf_hooks';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const VALUE_OPTIONS = new Set(['--env', '--out', '--only', '--tts-model', '--repeat']);
 const BOOLEAN_OPTIONS = new Set(['--skip-agora-join', '--compare-intent']);
+const ALLOWED_OPTIONS_LIST = [...VALUE_OPTIONS, ...BOOLEAN_OPTIONS].join(', ');
 function parseArgs(argv) {
   const values = {}, flags = new Set(), errors = [];
   for (let i = 0; i < argv.length; i++) {
@@ -24,8 +25,13 @@ function parseArgs(argv) {
       if (value === undefined || value === '' || (eq < 0 && value.startsWith('--'))) { errors.push(`${name} needs a value`); continue; }
       if (eq < 0) i++;
       values[name] = value;
-    } else if (BOOLEAN_OPTIONS.has(name) && eq < 0) flags.add(name);
-    else errors.push(`unknown argument ${raw}`);
+    } else if (BOOLEAN_OPTIONS.has(name)) {
+      if (eq > 0) errors.push(`${name} does not take a value`);
+      else flags.add(name);
+    } else {
+      // Never echo raw unknown tokens: a mistyped flag or positional arg could carry a secret value.
+      errors.push(`unknown argument (allowed options: ${ALLOWED_OPTIONS_LIST})`);
+    }
   }
   return { values, flags, errors };
 }
@@ -181,50 +187,72 @@ function trimSilence(pcm, rate, gate = 500) {
 }
 function resample(pcm, from, to) {
   if (from === to) return pcm;
-  // Linear interpolation; adequate for a probe. Production resampling is validated separately (T04a).
+  // Linear interpolation; adequate for a probe. Production resampling is validated separately (T03).
   const n = Math.floor(pcm.length * to / from), out = new Int16Array(n);
   for (let i = 0; i < n; i++) { const x = i * from / to, i0 = Math.floor(x), f = x - i0; out[i] = Math.round((pcm[i0] ?? 0) * (1 - f) + (pcm[i0 + 1] ?? pcm[i0] ?? 0) * f); }
   return out;
 }
 
 // ---------- 1. env ----------
-// Required names depend on the selected sections. Intent requirements depend on INTENT_PROVIDER and are checked in probeIntent.
+// Required names depend on the selected sections. Default Agora probe also tests /join (which needs GEMINI_API_KEY) unless --skip-agora-join is set.
 const only = option('--only');
 report.only = only ?? null;
-const REQUIRED = { agora: ['AGORA_APP_ID', 'AGORA_APP_CERTIFICATE', 'AGORA_CUSTOMER_ID', 'AGORA_CUSTOMER_SECRET'], timing: ['GEMINI_API_KEY'], intent: [] };
-const requiredFor = section => [...new Set((section ? [section] : Object.keys(REQUIRED)).flatMap(s => REQUIRED[s] ?? []))];
+const AGORA_BASE_VARS = ['AGORA_APP_ID', 'AGORA_APP_CERTIFICATE', 'AGORA_CUSTOMER_ID', 'AGORA_CUSTOMER_SECRET'];
+const requiredFor = section => {
+  const sections = section ? [section] : ['agora', 'timing', 'intent'];
+  const req = [];
+  if (sections.includes('agora')) {
+    req.push(...AGORA_BASE_VARS);
+    if (!flag('--skip-agora-join')) req.push('GEMINI_API_KEY');
+  }
+  if (sections.includes('timing')) req.push('GEMINI_API_KEY');
+  return [...new Set(req)];
+};
+
+// Affirmative check for repeated /leave: accepts 2xx, 404, or 400 ErrConflict whose reason explicitly states the task
+// is already shutting down / stopped / left, and rejects negations such as "The task is not shutting down."
+function isRepeatLeaveAlreadyEnded(status, json) {
+  if (status >= 200 && status < 300) return true;
+  if (status === 404) return true;
+  if (status !== 400 || json?.detail !== 'ErrConflict') return false;
+  const reason = String(json?.reason ?? '');
+  if (/\b(not|never|cannot|can't|isn't|aren't|unable|failed)\b/i.test(reason)) return false;
+  return /\balready in the process of shutting down\b|\balready shutting down\b|\bis shutting down\b|\balready (stopped|left|terminated)\b/i.test(reason);
+}
 
 // ---------- 2. Agora ----------
 async function probeAgora() {
-  if (requiredFor('agora').some(k => !env[k])) return record('agora', 'FAIL', { summary: 'Agora credentials missing' });
+  if (AGORA_BASE_VARS.some(k => !env[k])) return record('agora', 'FAIL', { summary: 'Agora credentials missing' });
   const require = createRequire(path.join(root, 'apps/server/package.json'));
   const { RtcTokenBuilder, RtcRole } = require('agora-token');
   const channel = `ps_probe_${Date.now().toString(36)}`;
   const token = RtcTokenBuilder.buildTokenWithUid(env.AGORA_APP_ID, env.AGORA_APP_CERTIFICATE, channel, 2001, RtcRole.PUBLISHER, 600, 600);
   addSecret(token);
   record('agora.token', token.startsWith('007') ? 'PASS' : 'FAIL', { summary: `AccessToken2 built locally (length ${token.length}, version prefix ${token.slice(0, 3)})` });
-  const base = `https://api.agora.io/api/conversational-ai-agent/v2/projects/${encodeURIComponent(env.AGORA_APP_ID)}`;
+  const restRoot = (env.AGORA_REST_BASE_URL || 'https://api.agora.io/api/conversational-ai-agent/v2').replace(/\/+$/, '');
+  const base = `${restRoot}/projects/${encodeURIComponent(env.AGORA_APP_ID)}`;
   const headers = { Authorization: `Basic ${agoraBasic}`, 'Content-Type': 'application/json' };
   const list = await timedFetch(`${base}/agents?limit=1`, { headers }, 15_000);
   record('agora.rest', list.status === 200 ? 'PASS' : 'FAIL', { summary: `GET /agents → HTTP ${list.status} in ${list.ms} ms${list.status === 200 ? '' : ': ' + clip(list.text, 200)}`, httpStatus: list.status, ms: list.ms });
   if (flag('--skip-agora-join') || list.status !== 200) return;
-  // Throw-away agent with the trial configuration (no greeting, no agent transcript, text output), left at once.
+  if (!env.GEMINI_API_KEY) return record('agora.join(text-only,no-greeting)', 'FAIL', { summary: 'GEMINI_API_KEY missing for MLLM join probe (use --skip-agora-join for token+REST only)' });
+  // Throw-away agent to verify ConvoAI REST join/leave lifecycle; left immediately. (Production v1.1 uses pure RTC without a muted background MLLM.)
   const model = env.VOICE_COPILOT_MODEL || 'models/gemini-3.8-live';
   const instructions = 'You only listen. Never speak.';
   const body = {
     name: channel, properties: {
       channel, token, agent_rtc_uid: '2001', remote_rtc_uids: ['1001'], enable_string_uid: false, idle_timeout: 120,
-      advanced_features: { enable_mllm: true },
       parameters: { data_channel: 'datastream', transcript: { enable: true, protocol_version: 'v2' } },
       mllm: {
         enable: true, vendor: 'gemini', url: env.VOICE_COPILOT_URL || undefined, api_key: env.GEMINI_API_KEY, model,
-        instructions, transcribe_agent: false, transcribe_user: true,
-        input_modalities: ['audio'], output_modalities: ['text'], params: { model, instructions },
+        instructions,
+        input_modalities: ['audio'], output_modalities: ['text'],
+        params: { model, instructions, transcribe_agent: false, transcribe_user: true },
       },
     },
   };
   const join = await timedFetch(`${base}/join`, { method: 'POST', headers, body: JSON.stringify(body) }, 20_000);
-  save('agora-join.redacted.json', { request: { ...body, properties: { ...body.properties, token: '[REDACTED]', mllm: { ...body.properties.mllm, api_key: '[REDACTED]' } } }, status: join.status, ms: join.ms, response: join.json ?? clip(join.text, 400) });
+  save('agora-join.redacted.json', { request: redactDeep(body), status: join.status, ms: join.ms, response: join.json ?? clip(join.text, 400) });
   const agentId = join.json?.agent_id;
   record('agora.join(text-only,no-greeting)', agentId ? 'PASS' : 'FAIL', {
     summary: `POST /join (mllm vendor gemini, model ${model}, output_modalities [text]) → HTTP ${join.status} in ${join.ms} ms${agentId ? '' : ': ' + clip(join.text, 200)}`,
@@ -233,11 +261,8 @@ async function probeAgora() {
   if (!agentId) return;
   const leave = await timedFetch(`${base}/agents/${encodeURIComponent(agentId)}/leave`, { method: 'POST', headers, body: '{}' }, 15_000);
   const again = await timedFetch(`${base}/agents/${encodeURIComponent(agentId)}/leave`, { method: 'POST', headers, body: '{}' }, 15_000);
-  // Archive both bodies: the repeated-leave response is the only evidence for how "already stopped" looks.
   save('agora-leave.redacted.json', { first: { status: leave.status, ms: leave.ms, body: leave.json ?? clip(leave.text, 400) }, repeated: { status: again.status, ms: again.ms, body: again.json ?? clip(again.text, 400) } });
-  // First leave must succeed; the repeat must look "already stopped" (2xx, 404, or 400 ErrConflict), never 401/5xx/network.
-  const shuttingDown = again.status === 400 && again.json?.detail === 'ErrConflict' && /shutting down|already (stopped|left)/i.test(String(again.json?.reason ?? ''));
-  const repeatEnded = (again.status >= 200 && again.status < 300) || again.status === 404 || shuttingDown;
+  const repeatEnded = isRepeatLeaveAlreadyEnded(again.status, again.json);
   record('agora.leave', leave.status >= 200 && leave.status < 300 && repeatEnded ? 'PASS' : 'FAIL', {
     summary: `leave → HTTP ${leave.status}; repeated leave → HTTP ${again.status} ${clip(again.text, 200)}; repeat classified as ${repeatEnded ? 'already-ended' : 'FAILURE'}`,
     httpStatus: leave.status, repeatStatus: again.status, repeatBody: again.json ?? clip(again.text, 400),
@@ -328,13 +353,10 @@ async function probeTiming() {
       if (i === 1) save(`synthetic-${tag}.wav`, buf);
       const t = await transcribe(buf, label);
       byRate[tag] = t;
-      // Reference: the phrase's first voiced sample vs the first returned word inside that phrase's window
-      // (synthetic placement, not a human annotation). The compared word is recorded because a phrase may not start with 「这」.
       const onsets = clipData.placements.map((p, pi) => {
         const inWindow = t.words.filter(x => x.startMs != null && x.startMs >= p.voicedStartMs - 200 && x.startMs < p.voicedEndMs + 200);
         const w = inWindow[0];
         const expect = PHRASE_EXPECT[pi];
-        // Mentions must appear as consecutive characters, in order, each after the previous one.
         let from = 0;
         const mentions = expect.mentions.map(chars => {
           for (let k = from; k + chars.length <= inWindow.length; k++) {
@@ -352,7 +374,6 @@ async function probeTiming() {
         indexIsUtf8: t.indexIsUtf8, offsetsParsed: t.offsetsParsed, monotonic: t.monotonic, observedQuantumMs: quantum(t.words), phraseOnsets: onsets,
       });
     }
-    // Same clip at two encodings: report every boundary that differs instead of claiming they are identical.
     const a = byRate.native?.words ?? [], b = byRate['16k']?.words ?? [];
     const diffs = [];
     for (let k = 0; k < Math.max(a.length, b.length); k++) {
@@ -396,7 +417,6 @@ async function probeIntent() {
   const schema = { type: 'OBJECT', properties: { operations: { type: 'ARRAY', items: { type: 'OBJECT', properties: {
     kind: { type: 'STRING', enum: ['set_background', 'move_to'] }, targetMentionId: { type: 'STRING' }, color: { type: 'STRING' }, destinationMentionId: { type: 'STRING' } }, required: ['kind', 'targetMentionId'] } } }, required: ['operations'] };
   const provider = env.INTENT_PROVIDER || '';
-  // With an explicit provider only that path is probed (its missing config is a FAIL); --compare-intent or no provider runs all candidates.
   const compare = flag('--compare-intent') || !provider;
   if (provider === 'gemini' && (!env.GEMINI_API_KEY || !env.INTENT_MODEL)) record('intent.gemini', 'FAIL', { summary: `INTENT_PROVIDER=gemini but missing ${['GEMINI_API_KEY', 'INTENT_MODEL'].filter(k => !env[k]).join(', ')}` });
   const geminiModels = provider === 'gemini' && !compare
@@ -409,9 +429,9 @@ async function probeIntent() {
       return { ...r, output: r.json?.candidates?.[0]?.content?.parts?.map(p => p.text).join('') ?? '' };
     });
   }
-  // OpenAI-compatible candidate: §11.2 INTENT_* when INTENT_PROVIDER=openai-compatible, otherwise Forma's existing CODING_AGENT_*.
   if (provider === 'gemini' && !compare) return;
-  const compat = provider === 'openai-compatible'
+  const usesExplicitCompat = provider === 'openai-compatible' || (provider === 'rule-with-llm-fallback' && Boolean(env.INTENT_API_BASE_URL || env.INTENT_API_KEY || env.INTENT_MODEL));
+  const compat = usesExplicitCompat
     ? { family: 'INTENT_*', base: env.INTENT_API_BASE_URL, key: env.INTENT_API_KEY, model: env.INTENT_MODEL, names: ['INTENT_API_BASE_URL', 'INTENT_API_KEY', 'INTENT_MODEL'] }
     : { family: 'CODING_AGENT_*', base: env.CODING_AGENT_BASE_URL, key: env.CODING_AGENT_API_KEY, model: env.CODING_AGENT_MODEL, names: ['CODING_AGENT_BASE_URL', 'CODING_AGENT_API_KEY', 'CODING_AGENT_MODEL'] };
   const absent = compat.names.filter((n, i) => ![compat.base, compat.key, compat.model][i]);
@@ -420,7 +440,6 @@ async function probeIntent() {
   let endpoint;
   try { const u = new URL(compat.base); endpoint = `${u.origin}${u.pathname.replace(/\/+$/, '')}`; }
   catch { return record('intent.openai-compatible', 'FAIL', { summary: `${compat.names[0]} is not a valid URL` }); }
-  // Redacted endpoint identity (TechStack §11.2): origin + path only, plus the variable family that supplied it.
   report.intentEndpoint = { endpoint, variableFamily: compat.family, variables: compat.names, model: compat.model };
   record('intent.openai-compatible.config', 'INFO', { summary: `endpoint ${endpoint} via ${compat.family} (${compat.names.join(', ')}), model ${compat.model}`, ...report.intentEndpoint });
   await runIntentCandidate(`openai-compatible/${compat.model}`, async text => {
@@ -430,15 +449,17 @@ async function probeIntent() {
   });
 }
 
-// Argument validation: a typo must not silently skip every probe and exit 0, nor fall through to a full paid run.
+// Argument validation: print only option/variable names and allowed values — never echo raw untrusted values.
 const argErrors = [...parsed.errors];
-if (only !== undefined && !['agora', 'timing', 'intent'].includes(only)) argErrors.push(`--only must be agora|timing|intent (got ${only})`);
+if (only !== undefined && !['agora', 'timing', 'intent'].includes(only)) argErrors.push('--only must be agora|timing|intent');
 const repeatArg = option('--repeat');
-if (repeatArg !== undefined && !(Number.isInteger(Number(repeatArg)) && Number(repeatArg) > 0)) argErrors.push(`--repeat must be a positive integer (got ${repeatArg})`);
-if (env.INTENT_PROVIDER && !['gemini', 'openai-compatible'].includes(env.INTENT_PROVIDER)) argErrors.push(`INTENT_PROVIDER must be gemini|openai-compatible (got ${env.INTENT_PROVIDER})`);
+if (repeatArg !== undefined && !(Number.isInteger(Number(repeatArg)) && Number(repeatArg) > 0)) argErrors.push('--repeat must be a positive integer');
+if (env.INTENT_PROVIDER && !['rule-with-llm-fallback', 'gemini', 'openai-compatible'].includes(env.INTENT_PROVIDER)) {
+  argErrors.push('INTENT_PROVIDER must be rule-with-llm-fallback|gemini|openai-compatible');
+}
 if (argErrors.length) {
   // Nothing has been called yet; do not create an evidence directory for an invalid invocation.
-  console.log(`[FAIL] args — ${argErrors.join('; ')}`);
+  console.log(`[FAIL] args — ${redactString(argErrors.join('; '))}`);
   process.exit(1);
 }
 {

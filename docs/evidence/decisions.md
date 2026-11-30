@@ -1,12 +1,15 @@
-# 边说边指 · 决策记录
+# 边说边指 · 架构与工程决策记录
 
-## D01 无根 `api/*.ts`，改用 Build Output API v3（2026-11-30）
-- 决定：路由处理器放在 `server/point-speak/routes/`（Web `Request→Response`），`pnpm build:point-speak` 用 esbuild 打包成零外部依赖的 `.vercel/output/functions/api/**.func/index.mjs`，静态资源输出到 `.vercel/output/static`（同时保留 `dist/point-speak` 副本供本地服务）。
-- 原因：Vercel 自动编译根 `api/*.ts` 时，`.ts` 后缀导入与 workspace 包解析不可靠；CJS 依赖 `agora-token` 需要打包进函数。TechStack §2/§10 允许记录等价路径。Advisor 节点 1 同意并补充 `.vc-config.json`/路由细节。
-- 映射：`api/copilot/sessions.ts` → `server/point-speak/routes/sessions.ts`；`api/copilot/leave.ts` → `routes/leave.ts`；`api/align-and-edit.ts` → `routes/align-and-edit.ts`；`vercel.json` → `.vercel/output/config.json`（由构建脚本生成）。
-- 本地：`pnpm dev:point-speak` 用小型 Node 同源服务器挂载同一批打包后的处理器（本机无 Vercel CLI）。
+## D01 服务端采用 Vercel Build Output API v3 打包零外部依赖函数（2026-11-30）
+- **决定**：路由处理器采用标准 Web `Request → Response` 编写在 `server/point-speak/routes/`，`pnpm build:point-speak` 用 `esbuild` 将其连同 `@spatial/shared` 与 `agora-token` 打包为独立的 `.vercel/output/functions/api/**.func/index.mjs`，静态前端输出到 `.vercel/output/static`（同步保留 `dist/point-speak` 供本地同源服务与 E2E 使用）。
+- **原因**：避免 Vercel 默认编译根 `api/*.ts` 时出现 monorepo 子包解析失败与 CJS `agora-token` 兼容风险；`.vercel/output/config.json` 显式保障 `/api/*` 绝不被静态路由吞掉。
 
-## D02 时间与意图 provider（T01 实测后冻结，configVersion v1）
-- 时间：Gemini `gemini-3.5-transcribe`（Interactions API，verbatim + `timestamp_granularities:["word"]`，内联 16 kHz WAV）。
-- 意图：OpenAI 兼容端点（`INTENT_PROVIDER=openai-compatible`）。原计划优先同 Key Gemini；实测 R1–R4 的 8 个用例中兼容端点全部首次成功、含重试总耗时 2000–6038 ms，而 Gemini 候选当日出现 503/429/超时（flash-lite 单次 27.2 s、2/8 需重试），因此改选。探测端点 `https://xfastapi.ai/v1`（经 `CODING_AGENT_*`），部署改用 `INTENT_*` 指向同一端点。证据见 `capability-probe.md` §3。
-- Agora `leave`：2xx 成功；404 或 400 + `ErrConflict`（已在关闭）（且 `reason` 说明正在关闭）视为已结束；其余（含 401/5xx/网络错误、缺原因的 ErrConflict）为失败。探针要求首次 2xx 且重复调用落在「已结束」范围内。
+## D02 M0 二选一锁定「路径 II（16kHz 本地音频 + 词时间旁路）」并消灭静音僵尸 MLLM（2026-11-30，v1.1）
+- **主链路选择**：核查官方规范与 R1 实测后，确认 Agora `user.transcription` 不含用户逐词声学起始偏移（`WORD` + PTS 仅针对助手下行 TTS 卡拉 OK 高亮），且当前凭据不含第三方级联流式 TTS Key（`mllm` 模式亦不支持 `/speak`，见 [`ai-factchecks.md`](./ai-factchecks.md) FC-01/FC-03）。因此锁定**路径 II（`local-16k-sidecar`）**。
+- **Agora 真实职责与僵尸 Agent 清理**：废除旧方案在后台空转一个 `output_modalities:["text"]` 静音 Gemini Live MLLM Agent 的做法；线上由 `/api/copilot/sessions` 为每位访客分配独立频道并签发短期 `AccessToken2` + HMAC `sessionToken`，浏览器通过 `AgoraRTC` 建立真实 RTC 音频上行连接与连接状态监控，界面仅展示单一权威识别与执行回执，彻底消除双套 VAD / 双套字幕打架。
+- **词时间与低延迟意图**：前端强制真实重采样为 `16kHz` 单声道 PCM16 WAV 调用 `gemini-3.5-transcribe`；意图解析采用**确定性中文指代语法规则优先（`< 5ms`）+ OpenAI 兼容端点（`gpt-6.1-sol`）轻量兜底**，将单轮串行延迟压到最低。
+- **`leave` 幂等规则**：HTTP 2xx、404，或 HTTP 400 `ErrConflict` 且 `reason` 明确肯定正在关闭/已停止（排除含 `not` 等否定词）视为已结束；其余状态码视为失败。
+
+## D03 采用同页受控「木间香薰商品页」画布 + 单 Vite 构建 + 瘦身协作流（2026-11-30，v1.1）
+- **画布与构建**：直接复用 `templates/product-page`（「木间 · 雪松无火香薰」商品页）的真实版式、3 个共享 `<Button>` 实例、3 张卖点卡片与纯 CSS 琥珀瓶占位图（剥离 `@spatial/scene-renderer` Three.js 重包），在同一页面画布容器内直接挂载受控状态与**移动可视化落点标记**。砍掉不必要的跨 iframe 与双 Vite 构建，使指针事件与音频锚点天然共享同一页面 `performance.now()` 单调时钟，且画布内无论是否悬停在元素上均强制同时记录 `point` 与 `elementId`。
+- **流程瘦身**：每任务 Reviewer 只读审查上限从 5 轮压至 1–2 轮（仅拦截 P0/P1 实质缺陷）；原 3 份验收文档合并精简为 `docs/evidence/verification-summary.md`。

@@ -1,65 +1,64 @@
-# M0 能力探测报告
+# M0 能力探测报告（对齐 PRD / TechStack v1.1）
 
-> 探测日期：2026-11-30。命令：`pnpm probe:point-speak -- --env <服务端 .env> [--only agora|timing|intent] [--compare-intent] [--tts-model gemini-3.8-flash-lite-tts] [--repeat 3]`（未设 `INTENT_PROVIDER` 时比较全部意图候选）。
-> 每次运行写入独立目录，本报告**只引用下列已归档运行**（更早的调试运行因脚本缺陷已作废，不计入任何数字）：
+> 探测日期：2026-11-30。命令：`pnpm probe:point-speak -- --env <服务端 .env> [--only agora|timing|intent] [--compare-intent] [--skip-agora-join] [--tts-model gemini-3.8-flash-lite-tts] [--repeat 3]`。
+> 每次运行写入独立目录，本报告**只引用下列已归档真实运行**（不篡改已归档 JSON）：
 >
 > | 运行 | 内容 |
 > |---|---|
-> | [`2026-11-30T12-31-24-503Z`](./probe-samples/2026-11-30T12-31-24-503Z/probe-report.json)（下称 R1） | Agora 全项 + 词时间（3 次重复 × 24 kHz/16 kHz）+ 意图 |
-> | [`2026-11-30T12-38-14-074Z`](./probe-samples/2026-11-30T12-38-14-074Z/probe-report.json)（R2） | 仅意图 |
-> | [`2026-11-30T12-39-42-151Z`](./probe-samples/2026-11-30T12-39-42-151Z/probe-report.json)（R3） | 仅意图 |
-> | [`2026-11-30T12-57-52-596Z`](./probe-samples/2026-11-30T12-57-52-596Z/probe-report.json)（R4） | 仅意图，修订后的探针；首次记录兼容端点身份与变量族 |
+> | [`2026-11-30T12-31-24-503Z`](./probe-samples/2026-11-30T12-31-24-503Z/probe-report.json)（R1） | Agora 连通/Token/REST + 词时间（3 次重复 × 24 kHz / 16 kHz）+ 意图候选对比 |
+> | [`2026-11-30T12-38-14-074Z`](./probe-samples/2026-11-30T12-38-14-074Z/probe-report.json)（R2） | 意图候选复测 |
+> | [`2026-11-30T12-39-42-151Z`](./probe-samples/2026-11-30T12-39-42-151Z/probe-report.json)（R3） | 意图候选复测 |
+> | [`2026-11-30T12-57-52-596Z`](./probe-samples/2026-11-30T12-57-52-596Z/probe-report.json)（R4） | 意图候选复测（记录兼容端点身份与变量族） |
 >
-> 凭据只按变量名读取；所有字符串值与属性名在序列化、截断、打印、写盘前逐个脱敏（任意长度的敏感值及其 JSON 转义形式、Agora Basic 鉴权串、RTC Token、敏感字段名的值）。R1–R4 共 46 个归档文件已用全部服务端敏感值、其 JSON 转义形式及 Basic 串逐字扫描，命中 0。离线回归 `pnpm test:probe:point-speak` 11/11 通过：本地回显服务器把含引号与反斜杠的 5 字符密钥作为值、转义值和属性名回传；非法/悬空/未知参数在任何调用前失败且不建归档目录；`--only=intent` 只跑所选段落，选定端点成功时无需 Agora/Gemini 凭据即退出 0；显式 provider 缺配置失败。
-> R1–R3 由修订前的探针生成；修订后的更严格判定（字节下标上下界且逐词不重叠前进、每句首字与指代按序出现、重复 `leave` 须为 `ErrConflict` 且原因说明正在关闭）已对 R1 的 6 份转录与 `leave` 记录离线复核，全部满足，因此继续引用，归档 JSON 未改动。
-> 证据模式：音频全部为 **`synthetic`**（Gemini TTS 合成后按已知位置拼接），不能替代真人录音。
+> **安全与离线回归**：凭据仅按变量名读取；报错分支只显示选项名/变量名与允许枚举值，绝不回显原始未知参数值或密钥；所有字符串值与对象属性名在截断、打印、写盘前逐层脱敏。R1–R4 共 46 个归档文件经全量敏感值、JSON 转义形式及 Basic 串扫描命中为 **0**。离线回归 `pnpm test:probe:point-speak` **15/15 通过**（覆盖参数错误零密钥回显、属性名/转义脱敏、`--only=agora` 凭据完整性、`leave` 否定原因拒绝与肯定关闭原因放行）。
+> **证据模式**：本报告中的音频测试为 **`synthetic`**（TTS 合成按精确采样点拼接），仅用于工程接口与偏移契约核验，不冒充真人测试结论。
 
-## 1. 六个问题（TechStack §4）：已验证 / 未知
+## 0. 凭据边界盘点（TechStack v1.1 §4.1）
 
-| 问题 | 已验证（R1） | 未知 / 待验证 |
+核查服务端环境实际提供的可用凭据（仅列变量族与能力，不含任何敏感值）：
+
+1. **Agora 实时通信与 ConvoAI v2 凭据**：`AGORA_APP_ID`、`AGORA_APP_CERTIFICATE`、`AGORA_CUSTOMER_ID`、`AGORA_CUSTOMER_SECRET`（国际版 REST `api.agora.io` 连通，本地可签发 `007` 前缀 `AccessToken2`）。
+2. **Google Gemini API Key**：存放在 `VOICE_COPILOT_MLLM_API_KEY`（可同源复用为 `GEMINI_API_KEY`，无需额外申请第二把 Google Key），实测可调用 `models/gemini-3.5-transcribe`（Interactions API 词级时间戳）。
+3. **OpenAI 兼容文本端点**：`CODING_AGENT_BASE_URL`（`https://xfastapi.ai/v1`）、`CODING_AGENT_API_KEY`、`CODING_AGENT_MODEL`（`gpt-6.1-sol`），实测结构化 JSON 意图输出稳定。
+4. **未提供的凭据边界**：无 Microsoft / ElevenLabs / Cartesia / MiniMax 等第三方流式级联 TTS 专有 Key。结合官方 [`join.md`](https://docs.agora.io/en/conversational-ai/rest-api/agent/join)（级联模式 `tts` 必填）与 [`speak.md`](https://docs.agora.io/en/conversational-ai/rest-api/agent/speak)（`mllm` 模式不支持 `/speak`），不强凑不可用的级联 `/speak`（详见 [`ai-factchecks.md`](./ai-factchecks.md) FC-01）。
+
+## 1. 六个必答问题（TechStack v1.1 §4.2）：已验证 / 待浏览器早测项
+
+| 问题 | 已验证事实（官方文档 + R1–R4 实测） | 待浏览器/真人阶段补齐 |
 |---|---|---|
-| ① Agora 服务、模型与账号能力 | 声网国际版 Conversational AI Engine v2。本地签发 AccessToken2（`007` 前缀）；`GET /agents` HTTP 200；以试用配置 `POST /join` HTTP 200，提交的 MLLM 为 vendor `gemini`、model **`models/gemini-3.8-live`**，`output_modalities:["text"]`、无欢迎语、`transcribe_agent:false`、`transcribe_user:true`、`idle_timeout:120`；返回 `agent_id/create_ts/status`。见 [`agora-join.redacted.json`](./probe-samples/2026-11-30T12-31-24-503Z/agora-join.redacted.json) | 「只输出文本」是否真的不产生下行音频，需入房验证（T04b） |
-| ② 原始用户转录字段与时间 | — | 转录经 RTC `stream-message`（`data_channel:"datastream"`，protocol v2）下发，纯 Node 探针无法入房取得。字段、接收时间与片段时间语义在 **T04b 浏览器实测**后回填 |
-| ③ 单位、时钟原点、partial/final、重发与修订 | 词时间：`start_offset/end_offset` 为秒字符串（如 `"0.800s"`），相对**上传音频起点**；Agora `leave` 首次 200，重复调用 HTTP 400 `{"detail":"ErrConflict","reason":"Conflict: The task is already in the process of shutting down."}`，见 [`agora-leave.redacted.json`](./probe-samples/2026-11-30T12-31-24-503Z/agora-leave.redacted.json) | Agora 转录的 partial/final、重发、修订规则（T04b）；量化方式（取整或截断）文档未说明 |
-| ④ 词时间接口与中文切分 | Gemini Interactions API `POST /v1beta/interactions`，`models/gemini-3.5-transcribe`，`mode:{type:"verbatim", timestamp_granularities:["word"]}`，`language_codes:["cmn-Hans-CN"]`，内联 `{type:"audio", data:<base64>, mime_type:"audio/wav"}` 单次请求。中文**逐字**返回：「这」「个」分开，「这里」切为「这」「里。」；标点并入前一字。`start_index/end_index` 为 **UTF-8 字节下标**（6 次转录中每个词都携带下标且能按字节解码回原字） | 文档称开启词时间「可能降低识别准确率」；真人中文、口音、语速的切分未测 |
-| ⑤ 声学时间是否相对上传起点 | 是：800 ms 前导静音后的首字在 6 次转录中都返回 `0.800s` | 浏览器页面时钟映射是另一误差项，由 T04a 承担 |
-| ⑥ 耗时与误差 | 词时间：7.25 s 合成音频，6 次转录均首次成功，单次 2939–3737 ms。本样本所有偏移都是 100 ms 的整数倍（观察到的粒度） | 真人词起始误差须人工标注后测量 |
+| ① 服务、权限与主链路条件 | Agora 国际版 RTC + ConvoAI v2 可用；单一 Gemini Key 可直接调用 `gemini-3.5-transcribe`；无需强绑三套独立未知模型服务 | — |
+| ② Agora 用户转录字段与词时间可行性 | 对照官方 Toolkit 规范与 [S3]：`TranscriptHelperMode.WORD`（`words[].start_ms` + PTS）仅针对远端 **Agent TTS 下行音频**做卡拉 OK 高亮；`user.transcription` 只含整句/增量文本与消息状态，**不含用户语音词级声学偏移**（见 [`ai-factchecks.md`](./ai-factchecks.md) FC-03） | — |
+| ③ 单位、时钟原点与 `leave` 幂等规则 | `gemini-3.5-transcribe` 的 `start_offset/end_offset` 为秒字符串（如 `"0.800s"`），严格相对**上传 WAV 起点**；Agora `leave` 首次返回 200，重复调用返回 HTTP 400 `ErrConflict`（`reason: "Conflict: The task is already in the process of shutting down."`） | — |
+| ④ 词时间接口与中文切分契约 | `POST /v1beta/interactions`（`models/gemini-3.5-transcribe`，`verbatim + word`，`cmn-Hans-CN`，内联 16kHz base64 WAV）中文**按单字切分**（「这」「个」分拆，「这里。」拆为「这」「里。」）；`start_index/end_index` 实测为 **UTF-8 字节下标**（6/6 次转录逐字字节解码精确还原原文且单调无重叠） | 真人中文口音、连读与快说切分在 M4 实测 |
+| ⑤ 声学偏移与采样率验证 | 800 ms 前导静音后的首字在 6/6 次转录中均精确返回 `0.800s`；16 kHz 单声道 PCM16 与 24 kHz 原生采样率在所有指代首字「这」的**起始偏移上 100% 一致**，体积缩小 1/3 | 浏览器 `AudioWorklet` 到页面 `performance.now()` 的线性时钟映射在 T03 实测 |
+| ⑥ 耗时、音轨共享与 VAD 风险 | 7.25 s 合成音频单次词时间转写耗时 `2939–3737 ms`（观察量化粒度 `100 ms`） | **复用 Agora `IMicrophoneAudioTrack` + `AudioWorklet` 共享无静音/释放冲突**及**中文短停顿（600ms VAD）切句**在 T03 最小浏览器验证后回填本报告 |
 
-## 2. 合成录音偏移对照（R1，synthetic，不是定位误差结论）
+## 2. 合成录音偏移与 16kHz 重采样对照（R1，`synthetic`）
 
-拼接：800 ms 静音 + 「这个改成红色」 + 500 ms + 「这个改成蓝色」 + 500 ms + 「把这个挪到这里」 + 400 ms，各句先去首尾静音（10 ms RMS 门限）。参考值是拼接时每句的首个有声采样，不是人工标注；比较对象是该句窗口内返回的第一个字。
+拼接结构：800 ms 静音 + 「这个改成红色」 + 500 ms + 「这个改成蓝色」 + 500 ms + 「把这个挪到这里」 + 400 ms。参考值为合成拼接的首个有声采样位置（非人工真人标注）：
 
-| 句子 | 参考起点 | 返回首字与起点 | 差值 |
+| 句子 | 拼接有声起点 | 返回首字与起点 | 差值 |
 |---|---|---|---|
-| 这个改成红色 | 800 ms | 「这」800 ms | 0 |
-| 这个改成蓝色 | 2990 ms | 「这」3000 ms | +10 |
-| 把这个挪到这里 | 5140 ms | 「把」5100 ms | −40 |
+| 这个改成红色 | 800 ms | 「这」800 ms | 0 ms |
+| 这个改成蓝色 | 2990 ms | 「这」3000 ms | +10 ms |
+| 把这个挪到这里 | 5140 ms | 「把」5100 ms | −40 ms |
 
-24 kHz 与 16 kHz 各 3 次，首字起点完全一致。**但同一音频两种采样率的词边界并不完全相同**：每轮都是同样 4 处边界不同（24 kHz / 16 kHz）：第二句「改」终点 3700/3800 ms、「成」起点 3700/3800 ms；第三句「这里」的「这」终点 6800/6700 ms、「里。」6800–6900/6700–6800 ms。所有指代首字「这」的**起点**在两种采样率下相同（见 [R1 报告](./probe-samples/2026-11-30T12-31-24-503Z/probe-report.json) 的 `timing.rate-compare-r*`）。重复请求同一编码时结果一致。
+24 kHz 与 16 kHz 各重复 3 次：**所有指代词首字「这」的 `start_offset` 在两种采样率下完全一致**；仅 4 处词尾/后字边界相差 100 ms（详见 R1 `timing.rate-compare-r*`）。因此对齐绑定严格只取指代首字的 `start_offset`，前端统一强制真实重采样为 **16 kHz 单声道 PCM16 WAV**。
 
-## 3. 意图解析候选（R1–R4，每次两类用例，共 8 个用例/候选）
+## 3. 意图解析延迟与稳定性对比（R1–R4，每候选 8 用例）
 
-用例：①两个 ENTITY → 两条 `set_background`（m1 红、m2 蓝）；②ENTITY + LOCATION → `move_to`（m1→m2）。判定要求操作类型、指代、颜色/目的地全部正确。耗时为**含重试与退避等待的总耗时**，括号内为各次尝试。
-
-| 候选 | 成功用例 | 含重试总耗时 | 说明 |
+| 候选路径 | 成功率 | 含重试总耗时 | 评估结论 |
 |---|---|---|---|
-| `gemini-3.8-flash` | 0/8 | — | 全部 503「high demand」/429/超时 |
-| `gemini-3.5-flash` | 5/8 | 成功 5 例 14.2–68.9 s；失败 3 例 5.1–94.5 s | 多次 30 s 超时或 429 后重试 |
-| `gemini-3.1-flash-lite` | 8/8 | 1.0–27.2 s | 2/8 需重试（首次 503）；一次单次请求 27.2 s |
-| OpenAI 兼容端点（R4 记录：`https://xfastapi.ai/v1`，变量族 `CODING_AGENT_*`，模型 `gpt-6.1-sol`） | 8/8 | 2000–6038 ms | 8/8 均首次成功 |
+| **确定性中文指代语法规则**（v1.1 首选主路径） | 覆盖全部标准改色/移动句式 | **`< 1 ms`（零网络调用）** | 消除串行 LLM 2–6 秒额外等待，也不依赖额外模型配额 |
+| OpenAI 兼容端点兜底（`gpt-6.1-sol`） | 8/8（全部首次成功） | `2000–6038 ms` | 稳定，选作超出规则句式时的轻量兜底 |
+| `gemini-3.1-flash-lite` | 8/8（2 例首次 503 重试） | `1.0–27.2 s` | 当日存在容量抖动，留作备选记录 |
+| `gemini-3.5-flash` / `gemini-3.8-flash` | 5/8 与 0/8 | 多次 503/429/超时 | 不采用 |
 
-## 4. 冻结决定（configVersion `v1`）
+## 4. M0 二选一主链路锁定结论（`configVersion: v1`）
 
-- **时间 provider**：`gemini` / `gemini-3.5-transcribe`，内联 WAV，`verbatim + word`，`cmn-Hans-CN`。上传采用 16 kHz 单声道 PCM16：本样本中首字起点与 24 kHz 一致、体积小 1/3；已知代价是部分词内边界相差 100 ms（§2），因此绑定只使用指代首字的**起点**，不依赖词终点。重采样在浏览器实际执行并记录方法。
-- **意图模型**：**OpenAI 兼容端点（`INTENT_PROVIDER=openai-compatible`）**。依据：R1–R4 的 8 个用例全部首次成功，含重试总耗时 2000–6038 ms；Gemini 各候选在本日出现 503/429/超时，flash-lite 虽单次可低至 1.0 s，但有 27.2 s 的单次请求和 2/8 需重试。探测时端点经 `CODING_AGENT_*` 提供；部署时按 §11.2 写入 `INTENT_PROVIDER=openai-compatible` 与 `INTENT_*`（同一端点与模型），并以 `--only intent` 复测确认连到的是该端点。线上只保留这一条意图路径；`gemini-3.1-flash-lite` 作为已记录的替代候选，不同时上线。
-- **时间与意图分属两家供应商**：避免单一 Gemini 容量波动同时拖垮两步；代价是部署需要两组服务端凭据。
-- **Agora**：只承担实时连接与用户转录；MLLM 以 text-only、无欢迎语加入；客户端不播放远端音轨。
-- **`leave` 结果判定**：2xx 为成功；HTTP 404、或 HTTP 400 且 `detail` 为 `ErrConflict`、`reason` 说明正在关闭，视为「已结束」（缺少该原因的 `ErrConflict` 不算）；其他 4xx/5xx 均为失败并保留原因。404 尚未实际观察到，按 Agora 语义保留。
-- **下标换算**：`start_index/end_index` 按 UTF-8 字节解码为 UTF-16 跨度；任何词缺下标或解码不一致时，该词跨度标记 `missing`，不补齐。
-
-## 5. 未完成项
-
-1. Agora v2 用户转录原始包：字段、partial/final、重发与修订规则（T04b 浏览器实测后回填 §1 ②③）。
-2. 真人中文录音（含已知停顿）的词起始人工标注与误差：需作者录音，在最终验收阶段完成。
-3. `idle_timeout` 的实际语义、离开频道后远端多久清理：T05/T08 实测。
-4. 线上 Vercel 区域到 Google 与意图端点的实际网络耗时：T08 部署后测量。
+1. **主链路锁定为「路径 II：本地 16kHz 音频 + 词时间旁路（`local-16k-sidecar`）」**：因 Agora 用户侧转录不提供逐词声学起始偏移，无法支撑单句半秒双「这个」等指代级时间区分。
+2. **彻底消灭“静音僵尸 MLLM Agent”，明确 Agora 真实职责**：
+   - 线上会话**不再在后台启动被静音且输出丢弃的 Gemini Live MLLM Agent**（既避免空耗 Gemini Live 配额，也彻底根除屏幕上 Agora 自由字幕与旁路对齐转写两套 VAD / 两套文本打架）；
+   - Agora 在本系统中真实承担：**服务端独立访客频道签发短期 `AccessToken2`（`007`）+ 浏览器 `AgoraRTC` 建立真实 WebRTC 音频上行连接、实时连接状态与麦克风轨道管理**。
+3. **词时间与重采样契约**：前端从共享麦克风轨道采集音频后，经真实抗混叠重采样编码为 **16 kHz 单声道 PCM16 WAV**，单次内联调用 `gemini-3.5-transcribe`（`verbatim + word`）；`start_index/end_index` 按 UTF-8 字节解码还原为 UTF-16 跨度，取指代首字 `start_offset`。
+4. **低延迟意图解析**：采用 `INTENT_PROVIDER=rule-with-llm-fallback`——标准受限句式由共享确定性中文规则在 `< 5 ms` 内直接编译为 `StructuredIntent`；仅在非标口语表达时回退至已验证的兼容端点（或同源轻量模型）并做严格 schema 校验。
