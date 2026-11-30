@@ -4,6 +4,40 @@ import { resampleTo16k } from './resample-16k.ts';
 import { decodeWavPcm16, encodeWavPcm16 } from './wav.ts';
 import { ClockMapper, fitClockMap, frameToPageTimeMs } from './clock-map.ts';
 import { DEFAULT_VAD_CONFIG, EnergyVad, type VadEvent } from './vad.ts';
+import { CapturePipeline } from './capture-pipeline.ts';
+import { CAPTURE_PROCESSOR_SOURCE } from './capture-worklet.ts';
+
+/** Runs the worklet processor source in a sandbox, driving `currentFrame` like the audio rendering thread does. */
+function runWorklet(quanta: number[]) {
+  const posted: Array<{ startFrame: number; samples: Float32Array }> = [];
+  let Processor: new () => { process(inputs: Float32Array[][]): boolean } = class {} as never;
+  const scope = { currentFrame: 0 };
+  class AudioWorkletProcessor { port = { postMessage: (m: { startFrame: number; samples: Float32Array }) => posted.push({ startFrame: m.startFrame, samples: m.samples.slice() }), onmessage: null }; }
+  // eslint-disable-next-line no-new-func
+  new Function('AudioWorkletProcessor', 'registerProcessor', 'scope', `with (scope) { ${CAPTURE_PROCESSOR_SOURCE} }`)(
+    AudioWorkletProcessor, (_name: string, cls: typeof Processor) => { Processor = cls; }, scope);
+  const p = new Processor();
+  for (const frame of quanta) {
+    scope.currentFrame = frame;
+    p.process([[Float32Array.from({ length: 128 }, (_, i) => (frame + i) / 1e6)]]);
+  }
+  return posted;
+}
+
+describe('capture worklet framing', () => {
+  it('tags each sample with its real frame and splits blocks at skipped render quanta', () => {
+    const quanta = [...Array.from({ length: 8 }, (_, i) => i * 128), ...Array.from({ length: 16 }, (_, i) => 5824 + i * 128)];
+    const posted = runWorklet(quanta);
+    expect(posted[0].startFrame).toBe(0);
+    expect(posted[0].samples.length).toBe(1024); // partial block shipped at the gap
+    expect(posted[1].startFrame).toBe(5824);
+    for (const b of posted) expect(b.samples[0]).toBeCloseTo(b.startFrame / 1e6, 9); // sample value encodes its frame
+    const pipeline = new CapturePipeline(48_000);
+    const events = posted.flatMap(b => pipeline.push(b.samples, b.startFrame));
+    expect(events.filter(e => e.type === 'epoch-change')).toHaveLength(1);
+    expect(pipeline.epochId).toBe('epoch-1');
+  });
+});
 
 const tone = (rate: number, seconds: number, hz: number, amp = 0.5) => Float32Array.from({ length: Math.round(rate * seconds) }, (_, i) => amp * Math.sin((2 * Math.PI * hz * i) / rate));
 const rms = (x: Float32Array, from = 0, to = x.length) => Math.sqrt(x.subarray(from, to).reduce((s, v) => s + v * v, 0) / Math.max(1, to - from));

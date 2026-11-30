@@ -2,9 +2,7 @@
 // getUserMedia), optional real RTC join/publish, VAD segmentation and clean release. Driven by run.mjs.
 import AgoraRTC from 'agora-rtc-sdk-ng';
 import { startCapture, type CaptureBlock } from '../../../apps/studio/src/point-speak/audio/capture-worklet.ts';
-import { PcmRingBuffer } from '../../../apps/studio/src/point-speak/audio/ring-buffer.ts';
-import { ClockMapper } from '../../../apps/studio/src/point-speak/audio/clock-map.ts';
-import { DEFAULT_VAD_CONFIG, EnergyVad, type VadEvent } from '../../../apps/studio/src/point-speak/audio/vad.ts';
+import { CapturePipeline, type PipelineEvent } from '../../../apps/studio/src/point-speak/audio/capture-pipeline.ts';
 import { resampleTo16k } from '../../../apps/studio/src/point-speak/audio/resample-16k.ts';
 
 interface RunOptions { seconds: number; join: null | { appId: string; channel: string; token: string; uid: number } }
@@ -30,23 +28,21 @@ async function run(options: RunOptions) {
 
   const blocks: Array<{ startFrame: number; length: number; silent: boolean }> = [];
   const states: string[] = [];
-  let ring: PcmRingBuffer | null = null;
-  let vad: EnergyVad | null = null;
-  const vadEvents: VadEvent[] = [];
-  let discontinuities = 0;
+  let pipeline: CapturePipeline | null = null;
+  const events: PipelineEvent[] = [];
   const capture = await startCapture(track, (b: CaptureBlock) => {
     blocks.push({ startFrame: b.startFrame, length: b.samples.length, silent: b.samples.every(v => v === 0) });
-    if (ring!.push(b.samples, b.startFrame) !== 'ok') { discontinuities++; ring!.reset(); ring!.push(b.samples, b.startFrame); }
-    vadEvents.push(...vad!.process(b.samples, b.startFrame));
+    events.push(...pipeline!.push(b.samples, b.startFrame));
   }, s => states.push(s));
-  ring = new PcmRingBuffer(capture.sampleRate, 20);
-  vad = new EnergyVad({ ...DEFAULT_VAD_CONFIG, sampleRate: capture.sampleRate });
-  const clock = new ClockMapper(capture.sampleRate);
+  pipeline = new CapturePipeline(capture.sampleRate);
+  const clock = pipeline.clock;
+  const ring = pipeline.ring;
   const timer = setInterval(() => clock.sample(() => capture.context.currentTime, () => performance.now()), 250);
   await new Promise(r => setTimeout(r, options.seconds * 1000));
   clearInterval(timer);
 
   // Resample the last utterance to 16 kHz as the upload path will.
+  const vadEvents = events.filter((e): e is Exclude<PipelineEvent, { type: 'epoch-change' }> => e.type !== 'epoch-change');
   const segs = vadEvents.reduce<Array<{ start: number; end: number }>>((acc, e) => {
     if (e.type === 'speech-start') acc.push({ start: e.frame, end: -1 });
     else if (acc.length) acc[acc.length - 1].end = e.lastVoicedFrame;
@@ -79,7 +75,8 @@ async function run(options: RunOptions) {
     blocks: blocks.length,
     silentBlocks: blocks.filter(b => b.silent).length,
     frameGaps: gaps,
-    ringDiscontinuities: discontinuities,
+    ringDiscontinuities: pipeline.discontinuities,
+    epochChanges: events.filter(e => e.type === 'epoch-change'),
     contextStates: states,
     trackStateAfterClose: track.readyState,
     clock: { status: fit.status, anchors: fit.anchors, slopeVsNominal: fit.slopeMsPerFrame / (1000 / capture.sampleRate), mappingUncertaintyMs: fit.mappingUncertaintyMs, maxResidualMs: fit.maxResidualMs },

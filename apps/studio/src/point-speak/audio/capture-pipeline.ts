@@ -1,0 +1,59 @@
+// Ties capture blocks to the ring buffer, VAD and clock epoch (TechStack v1.1 §5.2–5.3). Any frame discontinuity
+// starts a new epoch: the ring buffer and VAD are reset and an `epoch-change` event is emitted so the turn
+// coordinator cancels a turn whose audio straddles the gap. Used by the trial page and the browser harness.
+import { PcmRingBuffer } from './ring-buffer.ts';
+import { ClockMapper } from './clock-map.ts';
+import { DEFAULT_VAD_CONFIG, EnergyVad, type VadConfig, type VadEvent } from './vad.ts';
+
+export type PipelineEvent = (VadEvent & { epochId: string }) | { type: 'epoch-change'; epochId: string; reason: string; atFrame: number };
+
+export class CapturePipeline {
+  readonly ring: PcmRingBuffer;
+  readonly clock: ClockMapper;
+  private vad: EnergyVad;
+  private readonly vadConfig: VadConfig;
+  discontinuities = 0;
+
+  constructor(readonly sampleRate: number, options: { bufferSeconds?: number; vad?: Partial<Omit<VadConfig, 'sampleRate'>> } = {}) {
+    this.ring = new PcmRingBuffer(sampleRate, options.bufferSeconds ?? 20);
+    this.clock = new ClockMapper(sampleRate);
+    this.vadConfig = { ...DEFAULT_VAD_CONFIG, ...options.vad, sampleRate };
+    this.vad = new EnergyVad(this.vadConfig);
+  }
+
+  get epochId(): string { return this.clock.epochId; }
+
+  /** Feeds one capture block. Returns VAD events tagged with the epoch they belong to, plus any epoch change. */
+  push(samples: Float32Array, startFrame: number): PipelineEvent[] {
+    const events: PipelineEvent[] = [];
+    if (this.ring.push(samples, startFrame) === 'discontinuity') {
+      this.discontinuities += 1;
+      events.push(this.newEpoch(`capture frames jumped to ${startFrame} (expected ${this.ring.availableTo})`, startFrame));
+      this.ring.push(samples, startFrame);
+    }
+    const epochId = this.epochId;
+    for (const e of this.vad.process(samples, startFrame)) events.push({ ...e, epochId });
+    return events;
+  }
+
+  /** AudioContext suspended/resumed or the input device changed. */
+  invalidate(reason: string, atFrame: number): PipelineEvent {
+    return this.newEpoch(reason, atFrame);
+  }
+
+  private newEpoch(reason: string, atFrame: number): PipelineEvent {
+    this.ring.reset();
+    this.vad = new EnergyVad(this.vadConfig);
+    const epochId = this.clock.invalidate();
+    return { type: 'epoch-change', epochId, reason, atFrame };
+  }
+
+  /** Copies [from, to) clipped to what the buffer still holds; reports the clipping instead of hiding it. */
+  read(from: number, to: number): { samples: Float32Array; from: number; to: number; clippedStart: boolean; clippedEnd: boolean } | null {
+    const available = this.ring.availableFrom, end = this.ring.availableTo;
+    if (available === null || end === null) return null;
+    const start = Math.max(from, available), stop = Math.min(to, end);
+    const samples = stop > start ? this.ring.read(start, stop) : null;
+    return samples ? { samples, from: start, to: stop, clippedStart: start > from, clippedEnd: stop < to } : null;
+  }
+}

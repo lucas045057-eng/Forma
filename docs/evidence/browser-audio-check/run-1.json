@@ -1,5 +1,5 @@
 {
-  "checkedAt": "2026-11-30T14:30:42.828Z",
+  "checkedAt": "2026-11-30T14:42:29.408Z",
   "mode": "synthetic",
   "fakeMicrophoneFile": "docs\\evidence\\probe-samples\\2026-11-30T12-31-24-503Z\\synthetic-native.wav",
   "rtcJoin": true,
@@ -7,21 +7,33 @@
   "pageErrors": [],
   "result": {
     "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.18 Safari/537.36",
-    "agoraJoinPublishMs": 294,
+    "agoraJoinPublishMs": 429,
     "agoraConnectionState": "CONNECTED",
     "resample": {
       "sourceFrames": 307680,
       "outSamples": 102560,
-      "ms": 555,
+      "ms": 551,
       "method": "windowed-sinc(blackman, 16 zero-crossings, cutoff 7200 Hz) 48000→16000"
     },
     "agoraAfterLeave": "DISCONNECTED",
+    "gapDetails": [],
+    "silentBlockIndexes": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
     "sampleRate": 48000,
     "getUserMediaCalls": 1,
     "blocks": 388,
-    "silentBlocks": 11,
-    "frameGaps": 1,
-    "ringDiscontinuities": 1,
+    "silentBlocks": 8,
+    "frameGaps": 0,
+    "ringDiscontinuities": 0,
+    "epochChanges": [],
     "contextStates": [
       "closed"
     ],
@@ -29,23 +41,23 @@
     "clock": {
       "status": "estimated",
       "anchors": 64,
-      "slopeVsNominal": 0.999963742230007,
-      "mappingUncertaintyMs": 10.534272646068226,
-      "maxResidualMs": 7.817605982381792
+      "slopeVsNominal": 0.9999727503146539,
+      "mappingUncertaintyMs": 9.902735111859934,
+      "maxResidualMs": 7.186068448173501
     },
     "vadSegmentsSeconds": [
       {
-        "start": 0.49,
-        "end": 6.55,
+        "start": 0.39,
+        "end": 6.45,
         "durationS": 6.06
       },
       {
-        "start": 7.75,
-        "end": 13.81,
+        "start": 7.65,
+        "end": 13.71,
         "durationS": 6.06
       },
       {
-        "start": 15.01,
+        "start": 14.91,
         "end": null,
         "durationS": null
       }

@@ -12,11 +12,20 @@ class PointSpeakCapture extends AudioWorkletProcessor {
     this.stopped = false;
     this.port.onmessage = e => { if (e.data === 'stop') this.stopped = true; };
   }
+  flush() {
+    if (this.fill === 0) return;
+    const samples = this.block.slice(0, this.fill);
+    this.port.postMessage({ startFrame: this.blockStart, samples }, [samples.buffer]);
+    this.fill = 0;
+  }
   process(inputs) {
     if (this.stopped) return false;
     const input = inputs[0];
     const n = input && input[0] ? input[0].length : 128;
-    if (this.blockStart < 0) this.blockStart = currentFrame;
+    // If render quanta were skipped, ship the partial block with its true length so the gap stays visible
+    // downstream (the page detects it as a discontinuity) instead of packing non-adjacent frames together.
+    if (this.fill > 0 && currentFrame !== this.blockStart + this.fill) this.flush();
+    if (this.fill === 0) this.blockStart = currentFrame;
     // Down-mix to mono; a missing input is recorded as silence so frame numbering stays continuous.
     for (let i = 0; i < n; i++) {
       let s = 0;

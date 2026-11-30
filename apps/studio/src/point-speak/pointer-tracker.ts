@@ -16,12 +16,19 @@ export class PointerHistory {
   private samples: PointerSample[] = [];
   private seq = 0;
   private last: { inside: boolean; elementId: string | null } = { inside: false, elementId: null };
+  /** Observations that arrived with an event time older than the newest recorded sample (dropped, never rewritten). */
+  droppedOutOfOrder = 0;
 
   constructor(private readonly windowMs = 30_000) {}
 
-  /** Records an observation; returns the stored sample (or null for a redundant leave while already outside). */
+  /**
+   * Records an observation; returns the stored sample, or null when it is a redundant leave or arrived out of order.
+   * An out-of-order event is dropped rather than re-timed: re-timing it would let an older hit overwrite a newer one.
+   */
   observe(o: PointerObservation, sceneVersion: number, layout = false): PointerSample | null {
     const inside = o.point !== null;
+    const newest = this.samples[this.samples.length - 1];
+    if (newest && o.timeMs < newest.timeMs) { this.droppedOutOfOrder += 1; return null; }
     if (!inside && !this.last.inside && !layout) return null;
     const kind: PointerSample['kind'] = layout ? 'layout' : !inside ? 'leave' : (!this.last.inside || o.elementId !== this.last.elementId) ? 'enter' : 'move';
     const sample: PointerSample = {
@@ -29,9 +36,6 @@ export class PointerHistory {
       point: inside ? { x: o.point!.x, y: o.point!.y } : null,
       elementId: inside ? o.elementId : null,
     };
-    // Event timestamps can arrive marginally out of order across event types; never let time run backwards.
-    const prev = this.samples[this.samples.length - 1];
-    if (prev && sample.timeMs < prev.timeMs) sample.timeMs = prev.timeMs;
     this.samples.push(sample);
     this.last = { inside, elementId: sample.elementId };
     this.trim(sample.timeMs);
@@ -57,6 +61,53 @@ export class PointerHistory {
   clear(): void { this.samples = []; this.last = { inside: false, elementId: null }; }
 }
 
+/**
+ * Ordering logic between DOM events and the history, independent of the DOM so it can be tested. Plain moves on the
+ * same target are coalesced (the caller flushes once per animation frame); switches, leaving and layout changes
+ * first flush the pending move and are then recorded at once. Each observation keeps the scene version that was
+ * current when its event happened, not when it was flushed.
+ */
+export class PointerRecorder {
+  private pending: { o: PointerObservation; version: number } | null = null;
+  private lastTarget: string | null | undefined;
+
+  constructor(private readonly history: PointerHistory) {}
+
+  /** Returns true when a coalesced move is now pending and the caller should schedule `flush`. */
+  pointer(o: PointerObservation, version: number): boolean {
+    const switched = o.elementId !== this.lastTarget;
+    this.lastTarget = o.elementId;
+    if (!switched) {
+      const scheduled = this.pending !== null;
+      this.pending = { o, version };
+      return !scheduled;
+    }
+    this.flush();
+    this.history.observe(o, version);
+    return false;
+  }
+
+  leave(timeMs: number, version: number): void {
+    this.flush();
+    this.lastTarget = undefined;
+    this.history.observe({ timeMs, point: null, elementId: null }, version);
+  }
+
+  /** Layout changed: record the pointer's latest known state (after flushing) under the new version. */
+  layout(timeMs: number, version: number): void {
+    this.flush();
+    const last = this.history.all().pop();
+    this.history.observe({ timeMs, point: last?.point ?? null, elementId: last?.elementId ?? null }, version, true);
+  }
+
+  flush(): void {
+    if (!this.pending) return;
+    const { o, version } = this.pending;
+    this.pending = null;
+    this.history.observe(o, version);
+  }
+}
+
 export interface TrackerOptions {
   history: PointerHistory;
   sceneVersion: () => number;
@@ -66,48 +117,23 @@ export interface TrackerOptions {
 
 /** Wires a canvas container to a PointerHistory. Returns a disposer. */
 export function attachPointerTracker(container: HTMLElement, options: TrackerOptions): () => void {
-  let pending: PointerObservation | null = null;
+  const recorder = new PointerRecorder(options.history);
   let frame = 0;
   let hovered: string | null = null;
-  const toObservation = (e: PointerEvent): PointerObservation => {
+  const flush = () => { frame = 0; recorder.flush(); };
+  const move = (e: PointerEvent) => {
     const rect = container.getBoundingClientRect();
-    const x = e.clientX - rect.left + container.scrollLeft;
-    const y = e.clientY - rect.top + container.scrollTop;
     const target = e.target instanceof Element ? e.target.closest('[data-el-id]') : null;
     const elementId = target && container.contains(target) ? target.getAttribute('data-el-id') : null;
-    return { timeMs: e.timeStamp, point: { x, y }, elementId };
-  };
-  const flush = () => {
-    frame = 0;
-    if (pending) { options.history.observe(pending, options.sceneVersion()); pending = null; }
-  };
-  const record = (o: PointerObservation, immediate: boolean) => {
-    if (o.elementId !== hovered) { hovered = o.elementId; options.onHover?.(hovered); }
-    if (!immediate) {
-      pending = o;
-      if (!frame) frame = requestAnimationFrame(flush);
-      return;
-    }
-    // A switch is recorded at once; the coalesced move before it must be written first to keep order.
-    if (frame) { cancelAnimationFrame(frame); flush(); }
-    options.history.observe(o, options.sceneVersion());
-  };
-  let lastTarget: string | null | undefined;
-  const move = (e: PointerEvent) => {
-    const o = toObservation(e);
-    const switched = o.elementId !== lastTarget;
-    lastTarget = o.elementId;
-    record(o, switched);
+    if (elementId !== hovered) { hovered = elementId; options.onHover?.(hovered); }
+    const point = { x: e.clientX - rect.left + container.scrollLeft, y: e.clientY - rect.top + container.scrollTop };
+    if (recorder.pointer({ timeMs: e.timeStamp, point, elementId }, options.sceneVersion()) && !frame) frame = requestAnimationFrame(flush);
   };
   const leave = (e: PointerEvent) => {
-    lastTarget = undefined;
-    record({ timeMs: e.timeStamp, point: null, elementId: null }, true);
+    if (hovered !== null) { hovered = null; options.onHover?.(null); }
+    recorder.leave(e.timeStamp, options.sceneVersion());
   };
-  const resize = new ResizeObserver(() => {
-    const last = options.history.all().pop();
-    if (frame) { cancelAnimationFrame(frame); flush(); }
-    options.history.observe({ timeMs: performance.now(), point: last?.point ?? null, elementId: last?.elementId ?? null }, options.sceneVersion(), true);
-  });
+  const resize = new ResizeObserver(() => recorder.layout(performance.now(), options.sceneVersion()));
   container.addEventListener('pointermove', move);
   container.addEventListener('pointerdown', move);
   container.addEventListener('pointerleave', leave);

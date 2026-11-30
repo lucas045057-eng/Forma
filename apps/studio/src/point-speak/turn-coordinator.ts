@@ -1,10 +1,19 @@
-// The single owner of a turn's lifecycle (TechStack v1.1 §5.3, §8.4; PRD §3): one active turn per session, sealed
-// exactly once (VAD silence, the manual 「说完」 button, or the maximum duration), responses accepted only for the
-// active turn and revision, and anything late, cancelled or from an old clock epoch dropped.
+// The single owner of a turn's lifecycle (TechStack v1.1 §5.3, §8.4, §9.3; PRD §3): one active turn per session,
+// sealed exactly once (VAD silence or the manual 「说完」 button), responses accepted only for the active turn and
+// revision, and anything late, cancelled or from another clock epoch dropped. Exceeding the maximum duration
+// cancels the turn with a "please say it again" message — a long utterance is never truncated and submitted.
 
-export type SealReason = 'vad' | 'manual' | 'max-duration';
+export type SealReason = 'vad' | 'manual';
 export type TurnPhase = 'idle' | 'listening' | 'capturing' | 'processing' | 'clarify';
 export type TurnOutcomeKind = 'applied' | 'unresolved' | 'failed' | 'cancelled';
+
+export interface TurnConfig {
+  sampleRate: number;
+  preRollMs: number;
+  postRollMs: number;
+  maxTurnMs: number;
+}
+export const DEFAULT_TURN_CONFIG: Omit<TurnConfig, 'sampleRate'> = { preRollMs: 200, postRollMs: 150, maxTurnMs: 12_000 };
 
 export interface ActiveTurnInfo {
   turnId: string;
@@ -18,16 +27,20 @@ export interface ActiveTurnInfo {
 
 export interface TurnState {
   phase: TurnPhase;
+  /** Current capture clock epoch; events from other epochs are dropped. */
+  epochId: string;
   turn: ActiveTurnInfo | null;
   counter: number;
   lastOutcome: { turnId: string; kind: TurnOutcomeKind; message: string } | null;
 }
 
 export type TurnEvent =
-  | { type: 'session-start' }
+  | { type: 'session-start'; epochId: string }
   | { type: 'session-stop' }
   | { type: 'speech-start'; frame: number; timeMs: number; epochId: string }
-  | { type: 'seal'; frame: number; reason: SealReason }
+  /** `lastVoicedFrame` comes from the VAD; a manual seal ends at `frame`. */
+  | { type: 'seal'; frame: number; reason: SealReason; epochId: string; lastVoicedFrame?: number }
+  | { type: 'tick'; frame: number; epochId: string }
   | { type: 'epoch-change'; epochId: string }
   | { type: 'response'; turnId: string; revision: number; outcome: 'ready' | 'clarify' | 'unresolved' | 'failed'; message?: string }
   | { type: 'confirmed'; turnId: string; revision: number }
@@ -36,69 +49,78 @@ export type TurnEvent =
   | { type: 'cancel'; message?: string }
   | { type: 'clarify-timeout'; turnId: string };
 
+/** Audio range to upload: speech start minus pre-roll to the last voiced frame plus post-roll (§9.3). */
 export type TurnEffect = { type: 'submit'; turnId: string; revision: number; epochId: string; fromFrame: number; toFrame: number; sealReason: SealReason };
 
 export interface TurnStep { state: TurnState; effects: TurnEffect[]; dropped: string | null }
 
-export const initialTurnState: TurnState = { phase: 'idle', turn: null, counter: 0, lastOutcome: null };
+export const initialTurnState: TurnState = { phase: 'idle', epochId: '', turn: null, counter: 0, lastOutcome: null };
 
 const keep = (state: TurnState, why: string): TurnStep => ({ state, effects: [], dropped: why });
+const ok = (state: TurnState, effects: TurnEffect[] = []): TurnStep => ({ state, effects, dropped: null });
 const done = (state: TurnState, kind: TurnOutcomeKind, message: string): TurnState =>
-  ({ ...state, phase: 'listening', turn: null, lastOutcome: state.turn ? { turnId: state.turn.turnId, kind, message } : state.lastOutcome });
+  ({ ...state, phase: state.phase === 'idle' ? 'idle' : 'listening', turn: null, lastOutcome: state.turn ? { turnId: state.turn.turnId, kind, message } : state.lastOutcome });
 const matches = (state: TurnState, turnId: string, revision?: number) =>
   state.turn !== null && state.turn.turnId === turnId && (revision === undefined || state.turn.revision === revision);
+const ms = (frames: number, config: TurnConfig) => (frames / config.sampleRate) * 1000;
+const frames = (millis: number, config: TurnConfig) => Math.round((millis * config.sampleRate) / 1000);
 
-export function reduceTurn(state: TurnState, event: TurnEvent): TurnStep {
+export function reduceTurn(state: TurnState, event: TurnEvent, config: TurnConfig): TurnStep {
   switch (event.type) {
     case 'session-start':
-      return state.phase === 'idle' ? { state: { ...state, phase: 'listening' }, effects: [], dropped: null } : keep(state, 'session already active');
+      return state.phase === 'idle' ? ok({ ...state, phase: 'listening', epochId: event.epochId }) : keep(state, 'session already active');
     case 'session-stop':
-      return { state: { ...done(state, 'cancelled', 'session stopped'), phase: 'idle' }, effects: [], dropped: null };
+      return ok({ ...done(state, 'cancelled', 'session stopped'), phase: 'idle' });
     case 'speech-start': {
+      if (event.epochId !== state.epochId) return keep(state, `speech from epoch ${event.epochId}, current ${state.epochId}`);
       if (state.phase !== 'listening') return keep(state, `speech ignored while ${state.phase}`);
       const counter = state.counter + 1;
       const turn: ActiveTurnInfo = { turnId: `turn-${counter}`, revision: 0, epochId: event.epochId, startFrame: event.frame, startTimeMs: event.timeMs, sealedFrame: null, sealReason: null };
-      return { state: { ...state, phase: 'capturing', counter, turn }, effects: [], dropped: null };
+      return ok({ ...state, phase: 'capturing', counter, turn });
     }
+    case 'tick':
+      // Maximum duration: cancel and ask to repeat instead of submitting a truncated utterance.
+      if (state.phase !== 'capturing' || !state.turn || event.epochId !== state.turn.epochId) return keep(state, 'no capturing turn');
+      if (ms(event.frame - state.turn.startFrame, config) < config.maxTurnMs) return keep(state, 'within limit');
+      return ok(done(state, 'cancelled', `超过 ${config.maxTurnMs / 1000} 秒，请缩短后重说`));
     case 'seal': {
       if (state.phase !== 'capturing' || !state.turn) return keep(state, state.phase === 'listening' ? 'nothing to seal (no speech detected)' : `already sealed or not capturing (${state.phase})`);
-      if (event.frame <= state.turn.startFrame) return keep(state, 'seal before speech start');
+      if (event.epochId !== state.turn.epochId) return keep(state, `seal from epoch ${event.epochId}, turn is in ${state.turn.epochId}`);
+      if (event.frame <= state.turn.startFrame) return keep(state, 'seal precedes this turn\'s speech start');
+      if (ms(event.frame - state.turn.startFrame, config) > config.maxTurnMs + config.postRollMs + 1000) return ok(done(state, 'cancelled', `超过 ${config.maxTurnMs / 1000} 秒，请缩短后重说`));
       const turn = { ...state.turn, sealedFrame: event.frame, sealReason: event.reason };
-      return {
-        state: { ...state, phase: 'processing', turn }, dropped: null,
-        effects: [{ type: 'submit', turnId: turn.turnId, revision: turn.revision, epochId: turn.epochId, fromFrame: turn.startFrame, toFrame: event.frame, sealReason: event.reason }],
-      };
+      const fromFrame = Math.max(0, turn.startFrame - frames(config.preRollMs, config));
+      const voicedEnd = event.reason === 'vad' && event.lastVoicedFrame !== undefined ? event.lastVoicedFrame : event.frame;
+      const toFrame = Math.min(event.frame, voicedEnd + frames(config.postRollMs, config));
+      return ok({ ...state, phase: 'processing', turn }, [{ type: 'submit', turnId: turn.turnId, revision: turn.revision, epochId: turn.epochId, fromFrame, toFrame, sealReason: event.reason }]);
     }
-    case 'epoch-change':
-      // A clock epoch change invalidates any turn whose audio frames belong to the old epoch.
-      if (!state.turn || state.turn.epochId === event.epochId) return keep(state, 'no turn affected');
-      return { state: done(state, 'cancelled', 'audio clock changed (device/suspend); please say it again'), effects: [], dropped: null };
+    case 'epoch-change': {
+      const next = { ...state, epochId: event.epochId };
+      // Only a turn still capturing audio is invalidated; a sealed turn already owns its uploaded audio.
+      if (state.phase === 'capturing' && state.turn) return ok(done(next, 'cancelled', '音频时钟变化（设备切换/挂起/断帧），请重说'));
+      return ok(next);
+    }
     case 'response':
       if (state.phase !== 'processing' || !matches(state, event.turnId, event.revision)) return keep(state, `late or foreign response for ${event.turnId}/r${event.revision}`);
-      if (event.outcome === 'clarify') return { state: { ...state, phase: 'clarify' }, effects: [], dropped: null };
-      if (event.outcome === 'ready') return { state, effects: [], dropped: null }; // the caller applies, then reports applied/apply-rejected
-      return { state: done(state, event.outcome, event.message ?? event.outcome), effects: [], dropped: null };
+      if (event.outcome === 'clarify') return ok({ ...state, phase: 'clarify' });
+      if (event.outcome === 'ready') return ok(state); // the caller applies, then reports applied/apply-rejected
+      return ok(done(state, event.outcome, event.message ?? event.outcome));
     case 'confirmed':
       if (state.phase !== 'clarify' || !matches(state, event.turnId) || event.revision !== state.turn!.revision + 1) return keep(state, 'confirmation does not belong to the pending turn');
-      return { state: { ...state, turn: { ...state.turn!, revision: event.revision } }, effects: [], dropped: null };
+      return ok({ ...state, turn: { ...state.turn!, revision: event.revision } });
     case 'applied':
       if (!matches(state, event.turnId, event.revision) || (state.phase !== 'processing' && state.phase !== 'clarify')) return keep(state, 'applied event for an inactive turn');
-      return { state: done(state, 'applied', event.message ?? 'applied'), effects: [], dropped: null };
+      return ok(done(state, 'applied', event.message ?? 'applied'));
     case 'apply-rejected':
       if (!matches(state, event.turnId, event.revision)) return keep(state, 'rejection for an inactive turn');
-      return { state: done(state, 'failed', event.message), effects: [], dropped: null };
+      return ok(done(state, 'failed', event.message));
     case 'cancel':
       if (!state.turn) return keep(state, 'no active turn');
-      return { state: done(state, 'cancelled', event.message ?? 'cancelled'), effects: [], dropped: null };
+      return ok(done(state, 'cancelled', event.message ?? 'cancelled'));
     case 'clarify-timeout':
       if (state.phase !== 'clarify' || !matches(state, event.turnId)) return keep(state, 'timeout for an inactive turn');
-      return { state: done(state, 'cancelled', 'clarification timed out'), effects: [], dropped: null };
+      return ok(done(state, 'cancelled', 'clarification timed out'));
   }
-}
-
-/** Whether the capturing turn has reached the maximum duration and must be sealed now. */
-export function mustForceSeal(state: TurnState, currentFrame: number, sampleRate: number, maxTurnMs = 12_000): boolean {
-  return state.phase === 'capturing' && state.turn !== null && ((currentFrame - state.turn.startFrame) / sampleRate) * 1000 >= maxTurnMs;
 }
 
 /** The `ActiveTurn` that applyEditPlan checks against. */
