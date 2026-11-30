@@ -2,7 +2,7 @@
 // planId, plus whole-turn undo and reset. Every successful change bumps the scene version, which invalidates any
 // plan, pending clarification or pointer history compiled against the older version.
 import { normalizeColor, type EditPlan, type ScenePoint, type SceneSnapshot } from '../deixis.ts';
-import { clampCentre } from './plan.ts';
+import { clampCentre, compileEditPlan } from './plan.ts';
 
 export interface ActiveTurn {
   turnId: string;
@@ -76,6 +76,14 @@ export function applyEditPlan(scene: SceneSnapshot, plan: EditPlan, active: Acti
   if (plan.operations.length === 0) return { status: 'rejected', reason: 'plan has no operations' };
   const gate = bindingGate(plan);
   if (gate) return { status: 'rejected', reason: gate };
+  // The operation list must be exactly what the turn's intent and bindings compile to on this scene: a truncated,
+  // reordered or extended list (e.g. one operation dropped in transit) would otherwise commit half a sentence.
+  const expected = compileEditPlan(plan.intent, plan.bindings, scene, plan);
+  if (expected.status !== 'ready') return { status: 'rejected', reason: `intent and bindings do not compile to a ready plan: ${expected.issues.join('; ')}` };
+  const key = (ops: EditPlan['operations']) => JSON.stringify(ops.map(op => (op.kind === 'set_background'
+    ? [op.kind, op.targetMentionId, op.elementId, normalizeColor(op.color)]
+    : [op.kind, op.targetMentionId, op.destinationMentionId, op.elementId, op.requestedPoint.x, op.requestedPoint.y])));
+  if (key(expected.operations) !== key(plan.operations)) return { status: 'rejected', reason: 'operations do not match the compiled intent' };
 
   const elements = new Map(scene.elements.map(e => [e.id, { ...e }]));
   const changes: ExecutionReceipt['changes'] = [];

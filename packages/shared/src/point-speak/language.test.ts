@@ -158,5 +158,8 @@ describe('deterministic intent rules', () => {
     expect(parse('改成红色')).toBeNull(); // no mention at all
     expect(parse('这个红色？那个蓝色？')).toBeNull(); // a question is not a command
     expect(parse('这个改成蓝色吗')).toBeNull();
+    expect(parse('那个是什么颜色')).toBeNull();
+    // 「那么」 is a connective, not a question.
+    expect(parse('那么把这个改成红色')?.operations).toEqual([{ kind: 'set_background', targetMentionId: 't1:m1', color: 'red' }]);
   });
 });

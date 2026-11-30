@@ -103,23 +103,26 @@ function resolveEntity(m: Mention, t: number, u: number, samples: readonly Point
       margin: others.length ? share - (others[0][1] / total) : share, reason: `pointer on ${centreId} at the onset` };
   }
 
-  // No element at the onset: weigh every element touched in [t − lookback, t + u] (the window includes the onset
-  // uncertainty). One clear dwell wins; a single passed element wins; anything else is a conflict to clarify.
+  // No element at the onset. Two kinds of evidence:
+  //  - elements inside the onset uncertainty window (direct but uncertain), and
+  //  - elements touched in the lookback window [t − lookback, t + u] (history).
+  // They must agree; any disagreement is a conflict to clarify, never a silent pick.
   const lookSegs = segments(samples, t - config.lookbackMs, t + u).filter(s => s.elementId && known.has(s.elementId));
-  const recent = ranked(coverage(lookSegs));
-  const dwelt = recent.filter(([, ms]) => ms >= config.minDwellMs);
-  const pick = dwelt.length === 1 ? dwelt[0] : dwelt.length === 0 && recent.length === 1 ? recent[0] : null;
   const lookSeqs = lookSegs.map(s => s.seq);
-  if (pick) {
-    return { mentionId: m.id, status: 'resolved', target: element(pick[0]), alternatives: [], evidenceSeqs: lookSeqs, score: pick[1],
-      reason: `no target at the onset; ${pick[0]} ${dwelt.length ? `dwelt ${Math.round(pick[1])} ms` : 'was the only element passed'} within the lookback window [−${config.lookbackMs}, +${Math.round(u)}] ms` };
-  }
-  if (recent.length > 1) {
-    const candidates = dwelt.length > 1 ? dwelt : recent;
-    return { mentionId: m.id, status: 'ambiguous', alternatives: candidates.map(([id]) => element(id)), evidenceSeqs: lookSeqs,
-      reason: `no target at the onset; competing ${candidates.map(([id, ms]) => `${id} ${Math.round(ms)} ms`).join(', ')} within the lookback window [−${config.lookbackMs}, +${Math.round(u)}] ms` };
-  }
-  return { mentionId: m.id, status: 'unresolved', alternatives: [], evidenceSeqs: lookSeqs, reason: `no element at the onset or within the ${config.lookbackMs} ms lookback` };
+  const recent = ranked(coverage(lookSegs));
+  const inWindow = new Set(coverage(segments(samples, t - u, t + u)).keys());
+  const conflict = (why: string) => ({ mentionId: m.id, status: 'ambiguous' as const, alternatives: [...recent].sort((a, b) => Number(inWindow.has(b[0])) - Number(inWindow.has(a[0]))).map(([id]) => element(id)),
+    evidenceSeqs: lookSeqs, reason: `no target at the onset; ${why}: ${recent.map(([id, ms]) => `${id} ${Math.round(ms)} ms`).join(', ')} within [−${config.lookbackMs}, +${Math.round(u)}] ms` });
+  const resolved = (id: string, ms: number, why: string): Binding => ({ mentionId: m.id, status: 'resolved', target: element(id), alternatives: [], evidenceSeqs: lookSeqs, score: ms,
+    reason: `no target at the onset; ${why} within the lookback window [−${config.lookbackMs}, +${Math.round(u)}] ms` });
+
+  if (recent.length === 0) return { mentionId: m.id, status: 'unresolved', alternatives: [], evidenceSeqs: lookSeqs, reason: `no element at the onset or within the ${config.lookbackMs} ms lookback` };
+  if (recent.length === 1) return resolved(recent[0][0], recent[0][1], `${recent[0][0]} is the only element touched`);
+  if (inWindow.size > 0) return conflict('the onset window and the earlier history point at different elements');
+  // History only: one element must clearly dominate (≥ minDwell and more than twice the runner-up).
+  const [top, second] = recent;
+  if (top[1] >= config.minDwellMs && second[1] * 2 < top[1]) return resolved(top[0], top[1], `${top[0]} dwelt ${Math.round(top[1])} ms vs ${second[0]} ${Math.round(second[1])} ms`);
+  return conflict('no element clearly dominates');
 }
 
 function resolveLocation(m: Mention, t: number, u: number, samples: readonly PointerSample[], config: ResolveConfig): Binding {
