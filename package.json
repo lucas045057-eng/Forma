@@ -31,7 +31,14 @@
     "probe:point-speak": "node scripts/point-speak/probe.mjs",
     "test:probe:point-speak": "node scripts/point-speak/probe-offline-check.mjs",
     "check:browser-audio:point-speak": "node scripts/point-speak/browser-audio-check/run.mjs",
-    "check:pointer-reflow:point-speak": "node scripts/point-speak/pointer-reflow-check/run.mjs"
+    "check:pointer-reflow:point-speak": "node scripts/point-speak/pointer-reflow-check/run.mjs",
+    "build:point-speak": "node scripts/point-speak/build.mjs",
+    "dev:point-speak": "node scripts/point-speak/dev-server.mjs",
+    "replay:point-speak": "node scripts/point-speak/replay.mjs",
+    "typecheck:point-speak": "pnpm --filter @spatial/shared typecheck && pnpm --filter @spatial/studio typecheck && pnpm --filter @spatial/server exec tsc -p ../../server/point-speak/tsconfig.json",
+    "test:point-speak": "pnpm --filter @spatial/shared test && pnpm --filter @spatial/studio test && pnpm --filter @spatial/server exec vitest run --config ../../server/point-speak/vitest.config.ts && pnpm test:probe:point-speak",
+    "test:point-speak:e2e": "playwright test -c playwright.point-speak.config.ts",
+    "check:point-speak": "pnpm typecheck:point-speak && pnpm test:point-speak && pnpm build:point-speak && pnpm test:point-speak:e2e"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.0",

@@ -1,0 +1,38 @@
+{
+  "schema": "point-speak-trace/v1",
+  "caseId": "syn-sc05-sweep-ambiguous",
+  "mode": "synthetic",
+  "configVersion": "v1",
+  "turnId": "syn-t5",
+  "intentBeforeTest": "sweep across A/B/C with near-uniform dwell -> clarify instead of guessing last",
+  "scene": {
+    "version": 0,
+    "width": 960,
+    "height": 600,
+    "elements": [
+      { "id": "btn-buy", "label": "A", "kind": "button", "x": 48, "y": 344, "width": 128, "height": 44, "background": "#756044" },
+      { "id": "btn-save", "label": "B", "kind": "button", "x": 192, "y": 344, "width": 128, "height": 44, "background": "#faf6ee" },
+      { "id": "btn-gift", "label": "C", "kind": "button", "x": 744, "y": 500, "width": 168, "height": 44, "background": "#756044" }
+    ]
+  },
+  "pointer": [
+    { "seq": 1, "timeMs": 1000, "sceneVersion": 0, "elementId": "btn-buy", "point": { "x": 96, "y": 366 }, "kind": "enter" },
+    { "seq": 2, "timeMs": 1095, "sceneVersion": 0, "elementId": "btn-save", "point": { "x": 240, "y": 366 }, "kind": "enter" },
+    { "seq": 3, "timeMs": 1190, "sceneVersion": 0, "elementId": "btn-gift", "point": { "x": 780, "y": 520 }, "kind": "enter" },
+    { "seq": 4, "timeMs": 1290, "sceneVersion": 0, "elementId": null, "point": { "x": 400, "y": 300 }, "kind": "enter" }
+  ],
+  "alignment": {
+    "rawTranscript": "这个改成红色",
+    "mentions": [
+      { "id": "syn-t5:m1", "turnId": "syn-t5", "revision": 0, "charStart": 0, "charEnd": 2, "role": "ENTITY", "text": "这个", "startTimeMs": 1500, "uncertaintyMs": 100 }
+    ],
+    "plan": {
+      "intent": {
+        "parserSource": "deterministic-rule",
+        "operations": [
+          { "kind": "set_background", "targetMentionId": "syn-t5:m1", "color": "red" }
+        ]
+      }
+    }
+  }
+}

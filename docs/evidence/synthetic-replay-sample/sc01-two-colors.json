@@ -1,0 +1,38 @@
+{
+  "schema": "point-speak-trace/v1",
+  "caseId": "syn-sc01-two-colors",
+  "mode": "synthetic",
+  "configVersion": "v1",
+  "turnId": "syn-t1",
+  "intentBeforeTest": "btn-buy -> red, btn-save -> blue",
+  "scene": {
+    "version": 0,
+    "width": 960,
+    "height": 600,
+    "elements": [
+      { "id": "btn-buy", "label": "A", "kind": "button", "x": 48, "y": 344, "width": 128, "height": 44, "background": "#756044" },
+      { "id": "btn-save", "label": "B", "kind": "button", "x": 192, "y": 344, "width": 128, "height": 44, "background": "#faf6ee" },
+      { "id": "btn-gift", "label": "C", "kind": "button", "x": 744, "y": 500, "width": 168, "height": 44, "background": "#756044" }
+    ]
+  },
+  "pointer": [
+    { "seq": 1, "timeMs": 900, "sceneVersion": 0, "elementId": "btn-buy", "point": { "x": 96, "y": 366 }, "kind": "enter" },
+    { "seq": 2, "timeMs": 1800, "sceneVersion": 0, "elementId": "btn-save", "point": { "x": 240, "y": 366 }, "kind": "enter" }
+  ],
+  "alignment": {
+    "rawTranscript": "这个改成红色，这个改成蓝色",
+    "mentions": [
+      { "id": "syn-t1:m1", "turnId": "syn-t1", "revision": 0, "charStart": 0, "charEnd": 2, "role": "ENTITY", "text": "这个", "startTimeMs": 1200, "uncertaintyMs": 100 },
+      { "id": "syn-t1:m2", "turnId": "syn-t1", "revision": 0, "charStart": 7, "charEnd": 9, "role": "ENTITY", "text": "这个", "startTimeMs": 2150, "uncertaintyMs": 100 }
+    ],
+    "plan": {
+      "intent": {
+        "parserSource": "deterministic-rule",
+        "operations": [
+          { "kind": "set_background", "targetMentionId": "syn-t1:m1", "color": "red" },
+          { "kind": "set_background", "targetMentionId": "syn-t1:m2", "color": "blue" }
+        ]
+      }
+    }
+  }
+}

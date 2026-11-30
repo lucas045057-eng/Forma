@@ -1,0 +1,20 @@
+{
+  "configVersion": "v1",
+  "audioSampleRateHz": 16000,
+  "audioChannels": 1,
+  "maxTurnSeconds": 12,
+  "maxWavBytes": 1310720,
+  "maxRequestBytes": 2097152,
+  "ringBufferSeconds": 20,
+  "pointerHistorySeconds": 30,
+  "vadSilenceMs": 600,
+  "preRollMs": 200,
+  "postRollMs": 150,
+  "lookbackMs": 1500,
+  "defaultUncertaintyMs": 100,
+  "dominance": 0.6,
+  "recentEntryMs": 250,
+  "minDwellMs": 80,
+  "locationSpreadPx": 120,
+  "sessionTtlSec": 900
+}

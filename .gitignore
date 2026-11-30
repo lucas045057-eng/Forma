@@ -18,3 +18,4 @@ docs/reports/artifacts/*
 # 边说边指工作流运行状态与原始工具日志（脱敏结论进入 docs/evidence）
 .ai-workflow/
 .vercel/
+test-results/

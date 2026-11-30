@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "paths": {
+      "@spatial/shared/deixis": ["../../packages/shared/src/deixis.ts"],
+      "@spatial/shared/point-speak": ["../../packages/shared/src/point-speak/index.ts"],
+      "agora-token": ["../../apps/server/node_modules/agora-token"],
+      "vitest": ["../../apps/server/node_modules/vitest"]
+    }
+  },
+  "include": ["./**/*.ts"]
+}

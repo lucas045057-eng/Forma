@@ -1,0 +1,513 @@
+import http from 'node:http';
+import { describe, expect, it } from 'vitest';
+import type { AudioClipMeta, PointerSample, SceneSnapshot } from '@spatial/shared/deixis';
+import { assertAlignmentResponse } from '../../apps/studio/src/point-speak/api.ts';
+import { encodeWavPcm16 } from '../../apps/studio/src/point-speak/audio/wav.ts';
+import { runAlignAndEdit } from './align.ts';
+import { isRepeatLeaveAlreadyEnded } from './agora.ts';
+import { readPointSpeakEnv, type PointSpeakEnv } from './env.ts';
+import { jsonResponse } from './http.ts';
+import { toNodeHandler } from './node-adapter.ts';
+import { createRedactor } from './redact.ts';
+import { handleLeave } from './routes/leave.ts';
+import { handleSessions } from './routes/sessions.ts';
+import { signSessionToken, verifySessionToken } from './session.ts';
+import { createGeminiTimingProvider } from './timing-provider.ts';
+import { MAX_WAV_BYTES } from './wav-check.ts';
+
+function baseEnv(overrides: Partial<PointSpeakEnv> = {}): PointSpeakEnv {
+  return {
+    ...readPointSpeakEnv({}),
+    agoraAppId: '95b60794d09c4a36ac90d9716e7a7b95',
+    agoraAppCertificate: '0123456789abcdef0123456789abcdef',
+    agoraCustomerId: 'cid_test_value_123',
+    agoraCustomerSecret: 'csec_test_value_456',
+    sessionSigningSecret: 'signing-secret-for-unit-tests-only',
+    geminiApiKey: 'AIzaTestFakeGeminiKey1234567890abcd',
+    ...overrides,
+  };
+}
+
+const SAMPLE_SCENE: SceneSnapshot = {
+  version: 0,
+  width: 960,
+  height: 600,
+  elements: [
+    { id: 'btn-buy', label: 'A', kind: 'button', x: 48, y: 344, width: 128, height: 44, background: '#756044' },
+    { id: 'btn-save', label: 'B', kind: 'button', x: 192, y: 344, width: 128, height: 44, background: '#faf6ee' },
+    { id: 'btn-gift', label: 'C', kind: 'button', x: 744, y: 500, width: 168, height: 44, background: '#756044' },
+  ],
+};
+
+function makeAudio(sampleCount = 16_000, clockStatus: AudioClipMeta['clock']['status'] = 'estimated') {
+  const wav = encodeWavPcm16(new Float32Array(sampleCount), 16_000);
+  const meta: AudioClipMeta = {
+    clipId: 'clip-1',
+    sourceSampleRate: 48_000,
+    sourceStartFrame: 0,
+    sourceFrameCount: sampleCount * 3,
+    encodedSampleRate: 16_000,
+    encodedSampleCount: sampleCount,
+    channels: 1,
+    clock: {
+      epochId: 'e1',
+      slopeMsPerFrame: 1000 / 48_000,
+      offsetMs: 1000,
+      mappingUncertaintyMs: 2,
+      captureOffsetMs: null,
+      captureUncertaintyMs: null,
+      method: 'linear-fit',
+      status: clockStatus,
+    },
+    resamplingMethod: 'linear',
+    resamplingDelayCorrectionMs: 0,
+    format: 'wav-pcm16',
+  };
+  return { wavBase64: Buffer.from(wav).toString('base64'), meta };
+}
+
+function utf8WordInfo(text: string, chars: Array<{ char: string; startSec: string | null; endSec: string | null }>) {
+  let byteCursor = 0;
+  let charCursor = 0;
+  return chars.map(item => {
+    const idx = text.indexOf(item.char, charCursor);
+    const prefixBytes = Buffer.byteLength(text.slice(0, idx), 'utf8');
+    const lenBytes = Buffer.byteLength(item.char, 'utf8');
+    byteCursor = prefixBytes;
+    charCursor = idx + item.char.length;
+    return {
+      type: 'word_info',
+      text: item.char,
+      start_index: byteCursor,
+      end_index: byteCursor + lenBytes,
+      start_offset: item.startSec,
+      end_offset: item.endSec,
+    };
+  });
+}
+
+describe('stateless session & Agora isolation', () => {
+  it('returns 503 (never silent mock) when credentials are missing', async () => {
+    const env = readPointSpeakEnv({});
+    const res = await handleSessions(new Request('http://localhost/api/copilot/sessions', { method: 'POST' }), env);
+    expect(res.status).toBe(503);
+    const body = (await res.json()) as { code: string; message: string };
+    expect(body.code).toBe('NOT_CONFIGURED');
+    expect(body.message).toContain('AGORA_APP_ID');
+    expect(body.message).toContain('SESSION_SIGNING_SECRET');
+  });
+
+  it('issues isolated per-visitor channels, 007 RTC token, pst1.* token and epoch-ms expiry', async () => {
+    const env = baseEnv();
+    const t0 = Date.now();
+    const res1 = await handleSessions(new Request('http://localhost/api/copilot/sessions', { method: 'POST' }), env);
+    const res2 = await handleSessions(new Request('http://localhost/api/copilot/sessions', { method: 'POST' }), env);
+    expect(res1.status).toBe(200);
+    expect(res2.status).toBe(200);
+    const s1 = (await res1.json()) as { appId: string; channel: string; uid: number; rtcToken: string; sessionToken: string; expiresAt: number };
+    const s2 = (await res2.json()) as typeof s1;
+    expect(s1.appId).toBe(env.agoraAppId);
+    expect(s1.channel).not.toBe(s2.channel);
+    expect(s1.rtcToken.startsWith('007')).toBe(true);
+    expect(s1.sessionToken.startsWith('pst1.')).toBe(true);
+    expect(s1.expiresAt).toBeGreaterThan(t0 + 800_000);
+    const verified = verifySessionToken(s1.sessionToken, env.sessionSigningSecret, t0 + 1000);
+    expect(verified.ok).toBe(true);
+    if (verified.ok) expect(verified.payload.channel).toBe(s1.channel);
+  });
+
+  it('rejects tampered or expired tokens on /align-and-edit and /leave', async () => {
+    const env = baseEnv();
+    const valid = signSessionToken(
+      { v: 1, sessionId: 's1', channel: 'c1', userUid: 100001, purpose: 'point-speak', issuedAt: 1000, expiresAt: 2000 },
+      env.sessionSigningSecret,
+    );
+    const tampered = valid.slice(0, -1) + (valid.endsWith('a') ? 'b' : 'a');
+
+    const leaveTampered = await handleLeave(
+      new Request('http://localhost/api/copilot/leave', { method: 'POST', body: JSON.stringify({ sessionToken: tampered }) }),
+      env,
+    );
+    expect(leaveTampered.status).toBe(401);
+
+    const alignExpired = await runAlignAndEdit(
+      new Request('http://localhost/api/align-and-edit', {
+        method: 'POST',
+        body: JSON.stringify({ sessionToken: valid, turnId: 't1', revision: 0, configVersion: 'v1', audio: makeAudio(), pointer: [], scene: SAMPLE_SCENE }),
+      }),
+      { env, now: () => 2001 },
+    );
+    expect(alignExpired.status).toBe(401);
+  });
+
+  it('handles idempotent leave for pure RTC and optional ConvoAI agentId', async () => {
+    const env = baseEnv();
+    const future = Date.now() + 600_000;
+    const rtcOnlyToken = signSessionToken(
+      { v: 1, sessionId: 's-rtc', channel: 'ch-rtc', userUid: 100002, purpose: 'point-speak', issuedAt: 1000, expiresAt: future },
+      env.sessionSigningSecret,
+    );
+    const resRtc = await handleLeave(
+      new Request('http://localhost/api/copilot/leave', { method: 'POST', body: JSON.stringify({ sessionToken: rtcOnlyToken }) }),
+      env,
+    );
+    expect(resRtc.status).toBe(200);
+
+    const withAgentToken = signSessionToken(
+      { v: 1, sessionId: 's-ag', channel: 'ch-ag', userUid: 100003, purpose: 'point-speak', issuedAt: 1000, expiresAt: future, agentId: 'ag-1' },
+      env.sessionSigningSecret,
+    );
+    const mockConflictOk = (async () =>
+      new Response(JSON.stringify({ detail: 'ErrConflict', reason: 'Conflict: The task is already in the process of shutting down.' }), { status: 400 })) as typeof fetch;
+    const okLeave = await handleLeave(
+      new Request('http://localhost/api/copilot/leave', { method: 'POST', body: JSON.stringify({ sessionToken: withAgentToken }) }),
+      env,
+      mockConflictOk,
+    );
+    expect(okLeave.status).toBe(200);
+
+    expect(isRepeatLeaveAlreadyEnded(400, { detail: 'ErrConflict', reason: 'The task is not shutting down.' })).toBe(false);
+    expect(isRepeatLeaveAlreadyEnded(404, {})).toBe(true);
+  });
+
+  it('enforces APP_ORIGIN when configured', async () => {
+    const env = baseEnv({ appOrigin: 'https://trial.example.com' });
+    const bad = await handleSessions(
+      new Request('http://localhost/api/copilot/sessions', { method: 'POST', headers: { origin: 'https://evil.example.com' } }),
+      env,
+    );
+    expect(bad.status).toBe(403);
+    const ok = await handleSessions(
+      new Request('http://localhost/api/copilot/sessions', { method: 'POST', headers: { origin: 'https://trial.example.com' } }),
+      env,
+    );
+    expect(ok.status).toBe(200);
+  });
+});
+
+describe('align-and-edit validation, Gemini parsing, rules vs LLM fallback and redaction', () => {
+  it('enforces 413 for oversized WAV/request, 400 for bad WAV sampleRate, and 422 for invalid clock', async () => {
+    const env = baseEnv();
+    const token = signSessionToken(
+      { v: 1, sessionId: 's1', channel: 'c1', userUid: 100001, purpose: 'point-speak', issuedAt: 1000, expiresAt: 9_000_000_000 },
+      env.sessionSigningSecret,
+    );
+
+    const invalidClock = await runAlignAndEdit(
+      new Request('http://localhost/api/align-and-edit', {
+        method: 'POST',
+        body: JSON.stringify({ sessionToken: token, turnId: 't1', revision: 0, configVersion: 'v1', audio: makeAudio(16_000, 'invalid'), pointer: [], scene: SAMPLE_SCENE }),
+      }),
+      { env, now: () => 5000 },
+    );
+    expect(invalidClock.status).toBe(422);
+
+    const badSampleRateWav = Buffer.from(encodeWavPcm16(new Float32Array(16_000), 48_000)).toString('base64');
+    const audioMismatch = makeAudio(16_000);
+    audioMismatch.wavBase64 = badSampleRateWav;
+    const mismatchRes = await runAlignAndEdit(
+      new Request('http://localhost/api/align-and-edit', {
+        method: 'POST',
+        body: JSON.stringify({ sessionToken: token, turnId: 't1', revision: 0, configVersion: 'v1', audio: audioMismatch, pointer: [], scene: SAMPLE_SCENE }),
+      }),
+      { env, now: () => 5000 },
+    );
+    expect(mismatchRes.status).toBe(400);
+
+    const bigAudio = makeAudio(Math.ceil((MAX_WAV_BYTES + 100) / 2));
+    const bigRes = await runAlignAndEdit(
+      new Request('http://localhost/api/align-and-edit', {
+        method: 'POST',
+        body: JSON.stringify({ sessionToken: token, turnId: 't1', revision: 0, configVersion: 'v1', audio: bigAudio, pointer: [], scene: SAMPLE_SCENE }),
+      }),
+      { env, now: () => 5000 },
+    );
+    expect(bigRes.status).toBe(413);
+  });
+
+  it('parses Gemini UTF-8 byte spans & "0.800s" offsets, runs deterministic SC-01 rules in 0ms, and satisfies assertAlignmentResponse', async () => {
+    const env = baseEnv();
+    const token = signSessionToken(
+      { v: 1, sessionId: 's1', channel: 'c1', userUid: 100001, purpose: 'point-speak', issuedAt: 1000, expiresAt: 9_000_000_000 },
+      env.sessionSigningSecret,
+    );
+    const transcript = '这个改成红色，这个改成蓝色';
+    const geminiPayload = {
+      steps: [
+        {
+          content: [
+            {
+              text: transcript,
+              annotations: utf8WordInfo(transcript, [
+                { char: '这', startSec: '0.200s', endSec: '0.300s' },
+                { char: '个', startSec: '0.300s', endSec: '0.400s' },
+                { char: '改', startSec: '0.400s', endSec: '0.500s' },
+                { char: '成', startSec: '0.500s', endSec: '0.600s' },
+                { char: '红', startSec: '0.600s', endSec: '0.700s' },
+                { char: '色', startSec: '0.700s', endSec: '0.800s' },
+                { char: '这', startSec: '1.100s', endSec: '1.200s' },
+                { char: '个', startSec: '1.200s', endSec: '1.300s' },
+                { char: '改', startSec: '1.300s', endSec: '1.400s' },
+                { char: '成', startSec: '1.400s', endSec: '1.500s' },
+                { char: '蓝', startSec: '1.500s', endSec: '1.600s' },
+                { char: '色', startSec: '1.600s', endSec: '1.700s' },
+              ]),
+            },
+          ],
+        },
+      ],
+    };
+    const fakeGemini = (async () => new Response(JSON.stringify(geminiPayload), { status: 200 })) as typeof fetch;
+    const redactor = createRedactor([env.geminiApiKey]);
+    const pointer: PointerSample[] = [
+      { seq: 1, timeMs: 900, sceneVersion: 0, elementId: 'btn-buy', point: { x: 80, y: 360 }, kind: 'enter' },
+      { seq: 2, timeMs: 1800, sceneVersion: 0, elementId: 'btn-save', point: { x: 240, y: 360 }, kind: 'enter' },
+    ];
+
+    const res = await runAlignAndEdit(
+      new Request('http://localhost/api/align-and-edit', {
+        method: 'POST',
+        body: JSON.stringify({ sessionToken: token, turnId: 'turn-1', revision: 0, configVersion: 'v1', audio: makeAudio(32_000), pointer, scene: SAMPLE_SCENE }),
+      }),
+      { env, timing: createGeminiTimingProvider(env, redactor, fakeGemini), now: () => 5000 },
+    );
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    assertAlignmentResponse(data);
+    expect(data.provider.intentParser).toBe('deterministic-rule');
+    expect(data.diagnostics.intentRequestMs).toBe(0);
+    expect(data.plan.status).toBe('ready');
+    expect(data.plan.operations).toEqual([
+      { kind: 'set_background', targetMentionId: 'turn-1:m1', elementId: 'btn-buy', color: '#d64541' },
+      { kind: 'set_background', targetMentionId: 'turn-1:m2', elementId: 'btn-save', color: '#2f6fd6' },
+    ]);
+  });
+
+  it('rejects LLM fallback hallucinations via validateStructuredIntent and keeps missing offsets null', async () => {
+    const env = baseEnv();
+    const token = signSessionToken(
+      { v: 1, sessionId: 's1', channel: 'c1', userUid: 100001, purpose: 'point-speak', issuedAt: 1000, expiresAt: 9_000_000_000 },
+      env.sessionSigningSecret,
+    );
+    const pointer: PointerSample[] = [
+      { seq: 1, timeMs: 1100, sceneVersion: 0, elementId: 'btn-buy', point: { x: 80, y: 360 }, kind: 'enter' },
+    ];
+    const res = await runAlignAndEdit(
+      new Request('http://localhost/api/align-and-edit', {
+        method: 'POST',
+        body: JSON.stringify({ sessionToken: token, turnId: 't-bad', revision: 0, configVersion: 'v1', audio: makeAudio(32_000), pointer, scene: SAMPLE_SCENE }),
+      }),
+      {
+        env,
+        now: () => 5000,
+        timing: async () => ({
+          rawTranscript: '把这个弄漂亮一点',
+          normalizedTranscript: '把这个弄漂亮一点',
+          words: [{ text: '这', startIndex: 3, endIndex: 6, startOffsetMs: null, endOffsetMs: null }],
+          provider: 'gemini',
+          model: 'gemini-3.5-transcribe',
+          quantumMs: 100,
+          requestMs: 42,
+          warnings: [],
+          redactedEvents: [],
+        }),
+        intentFallback: async () => ({
+          // Hallucinated unknown operation + dropped mention
+          intent: { operations: [{ kind: 'set_background', targetMentionId: 'wrong-id', color: 'url(javascript:alert(1))' }], parserSource: 'llm-fallback' } as never,
+          parser: 'openai-compatible/test',
+          requestMs: 120,
+          warnings: ['意图兜底输出未通过校验：targetMentionId must reference an ENTITY mention'],
+          redactedEvents: [{ rawKey: env.geminiApiKey, [env.geminiApiKey]: 'echoed-as-key' }],
+        }),
+      },
+    );
+    expect(res.status).toBe(200);
+    const bodyText = await res.text();
+    expect(bodyText).not.toContain(env.geminiApiKey);
+    expect(bodyText).not.toContain(token);
+    const data = JSON.parse(bodyText);
+    assertAlignmentResponse(data);
+    expect(data.mentions[0].startTimeMs).toBeNull();
+    expect(data.plan.status).toBe('unresolved');
+    expect(data.plan.operations).toEqual([]);
+  });
+
+  it('redacts secrets in upstream timing error messages', async () => {
+    const env = baseEnv();
+    const token = signSessionToken(
+      { v: 1, sessionId: 's1', channel: 'c1', userUid: 100001, purpose: 'point-speak', issuedAt: 1000, expiresAt: 9_000_000_000 },
+      env.sessionSigningSecret,
+    );
+    const leakyGemini = (async () =>
+      new Response(JSON.stringify({ error: `bad x-goog-api-key ${env.geminiApiKey}`, [env.geminiApiKey]: 'boom' }), { status: 403 })) as typeof fetch;
+    const redactor = createRedactor([env.geminiApiKey]);
+    const res = await runAlignAndEdit(
+      new Request('http://localhost/api/align-and-edit', {
+        method: 'POST',
+        body: JSON.stringify({ sessionToken: token, turnId: 't-err', revision: 0, configVersion: 'v1', audio: makeAudio(32_000), pointer: [], scene: SAMPLE_SCENE }),
+      }),
+      { env, timing: createGeminiTimingProvider(env, redactor, leakyGemini), now: () => 5000 },
+    );
+    expect(res.status).toBe(502);
+    const text = await res.text();
+    expect(text).not.toContain(env.geminiApiKey);
+  });
+
+  it('preserves UTF-8 byte spans across multi-part steps and leading whitespace', async () => {
+    const env = baseEnv();
+    const token = signSessionToken(
+      { v: 1, sessionId: 's1', channel: 'c1', userUid: 100001, purpose: 'point-speak', issuedAt: 1000, expiresAt: 9_000_000_000 },
+      env.sessionSigningSecret,
+    );
+    const part1 = '  这个改成红色';
+    const part2 = '，这个改成蓝色';
+    const geminiPayload = {
+      steps: [
+        {
+          content: [
+            {
+              text: part1,
+              annotations: utf8WordInfo(part1, [
+                { char: '这', startSec: '0.200s', endSec: '0.300s' },
+                { char: '个', startSec: '0.300s', endSec: '0.400s' },
+                { char: '改', startSec: '0.400s', endSec: '0.500s' },
+                { char: '成', startSec: '0.500s', endSec: '0.600s' },
+                { char: '红', startSec: '0.600s', endSec: '0.700s' },
+                { char: '色', startSec: '0.700s', endSec: '0.800s' },
+              ]),
+            },
+            {
+              text: part2,
+              annotations: utf8WordInfo(part2, [
+                { char: '，', startSec: '0.900s', endSec: '1.000s' },
+                { char: '这', startSec: '1.100s', endSec: '1.200s' },
+                { char: '个', startSec: '1.200s', endSec: '1.300s' },
+                { char: '改', startSec: '1.300s', endSec: '1.400s' },
+                { char: '成', startSec: '1.400s', endSec: '1.500s' },
+                { char: '蓝', startSec: '1.500s', endSec: '1.600s' },
+                { char: '色', startSec: '1.600s', endSec: '1.700s' },
+              ]),
+            },
+          ],
+        },
+      ],
+    };
+    const fakeGemini = (async () => new Response(JSON.stringify(geminiPayload), { status: 200 })) as typeof fetch;
+    const redactor = createRedactor([env.geminiApiKey]);
+    const pointer: PointerSample[] = [
+      { seq: 1, timeMs: 900, sceneVersion: 0, elementId: 'btn-buy', point: { x: 80, y: 360 }, kind: 'enter' },
+      { seq: 2, timeMs: 1800, sceneVersion: 0, elementId: 'btn-save', point: { x: 240, y: 360 }, kind: 'enter' },
+    ];
+    const res = await runAlignAndEdit(
+      new Request('http://localhost/api/align-and-edit', {
+        method: 'POST',
+        body: JSON.stringify({ sessionToken: token, turnId: 't-multi', revision: 0, configVersion: 'v1', audio: makeAudio(32_000), pointer, scene: SAMPLE_SCENE }),
+      }),
+      { env, timing: createGeminiTimingProvider(env, redactor, fakeGemini), now: () => 5000 },
+    );
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    assertAlignmentResponse(data);
+    expect(data.normalizedTranscript).toBe('这个改成红色，这个改成蓝色');
+    expect(data.mentions.map(m => m.startTimeMs)).toEqual([1200, 2100]);
+    expect(data.plan.status).toBe('ready');
+    expect(data.plan.operations).toEqual([
+      { kind: 'set_background', targetMentionId: 't-multi:m1', elementId: 'btn-buy', color: '#d64541' },
+      { kind: 'set_background', targetMentionId: 't-multi:m2', elementId: 'btn-save', color: '#2f6fd6' },
+    ]);
+  });
+
+  it('fails closed with 503 when APP_ORIGIN is malformed', async () => {
+    const env = baseEnv({ appOrigin: 'trial.example.com' });
+    const res = await handleSessions(
+      new Request('http://localhost/api/copilot/sessions', { method: 'POST', headers: { origin: 'https://trial.example.com' } }),
+      env,
+    );
+    expect(res.status).toBe(503);
+    const body = (await res.json()) as { code: string };
+    expect(body.code).toBe('NOT_CONFIGURED');
+  });
+
+  it('skips LLM fallback completely when INTENT_PROVIDER=rule-only', async () => {
+    const env = baseEnv({
+      intentProvider: 'rule-only',
+      codingAgentBaseUrl: 'http://127.0.0.1:9/v1',
+      codingAgentApiKey: 'should-not-be-called',
+      codingAgentModel: 'unused-model',
+    });
+    const token = signSessionToken(
+      { v: 1, sessionId: 's1', channel: 'c1', userUid: 100001, purpose: 'point-speak', issuedAt: 1000, expiresAt: 9_000_000_000 },
+      env.sessionSigningSecret,
+    );
+    let fallbackCalled = false;
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      fallbackCalled = true;
+      throw new Error('fetch should not be called in rule-only mode');
+    }) as typeof fetch;
+    try {
+      const pointer: PointerSample[] = [
+        { seq: 1, timeMs: 1000, sceneVersion: 0, elementId: 'btn-buy', point: { x: 80, y: 360 }, kind: 'enter' },
+      ];
+      const res = await runAlignAndEdit(
+        new Request('http://localhost/api/align-and-edit', {
+          method: 'POST',
+          body: JSON.stringify({ sessionToken: token, turnId: 't-rule-only', revision: 0, configVersion: 'v1', audio: makeAudio(32_000), pointer, scene: SAMPLE_SCENE }),
+        }),
+        {
+          env,
+          now: () => 5000,
+          timing: async () => ({
+            rawTranscript: '把这个弄漂亮一点',
+            normalizedTranscript: '把这个弄漂亮一点',
+            words: [
+              { text: '把', startIndex: 0, endIndex: 3, startOffsetMs: 100, endOffsetMs: 200 },
+              { text: '这', startIndex: 3, endIndex: 6, startOffsetMs: 200, endOffsetMs: 300 },
+              { text: '个', startIndex: 6, endIndex: 9, startOffsetMs: 300, endOffsetMs: 400 },
+            ],
+            provider: 'gemini',
+            model: 'gemini-3.5-transcribe',
+            quantumMs: 100,
+            requestMs: 25,
+            warnings: [],
+            redactedEvents: [],
+          }),
+        },
+      );
+      expect(res.status).toBe(200);
+      expect(fallbackCalled).toBe(false);
+      const data = await res.json();
+      expect(data.provider.intentParser).toBe('deterministic-rule');
+      expect(data.diagnostics.warnings.some((w: string) => w.includes('rule-only'))).toBe(true);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('returns HTTP 413 REQUEST_TOO_LARGE cleanly from toNodeHandler on oversized body', async () => {
+    const server = http.createServer(
+      toNodeHandler(async () => jsonResponse(200, { ok: true }), 64),
+    );
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
+    try {
+      const addr = server.address();
+      if (!addr || typeof addr === 'string') throw new Error('expected numeric port');
+      const result = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+        const req = http.request(
+          { host: '127.0.0.1', port: addr.port, path: '/api/test', method: 'POST', headers: { 'Content-Type': 'application/json' } },
+          res => {
+            const chunks: Buffer[] = [];
+            res.on('data', c => chunks.push(Buffer.from(c)));
+            res.on('end', () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }));
+          },
+        );
+        req.on('error', reject);
+        req.end(JSON.stringify({ payload: 'x'.repeat(256) }));
+      });
+      expect(result.status).toBe(413);
+      expect(JSON.parse(result.body).code).toBe('REQUEST_TOO_LARGE');
+    } finally {
+      await new Promise<void>(resolve => server.close(() => resolve()));
+    }
+  });
+});
