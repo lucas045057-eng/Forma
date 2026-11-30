@@ -25,12 +25,17 @@ export class PointSpeakApiError extends Error {
   constructor(readonly status: number, readonly code: string, message: string) { super(message); }
 }
 
-async function postJson<T>(path: string, body: unknown, timeoutMs: number, signal?: AbortSignal): Promise<T> {
+export const MAX_REQUEST_BYTES = 2 * 1024 * 1024;
+
+async function postJson<T>(path: string, body: unknown, timeoutMs: number, signal?: AbortSignal, maxBytes = MAX_REQUEST_BYTES): Promise<T> {
+  const payload = JSON.stringify(body);
+  const bytes = new TextEncoder().encode(payload).length;
+  if (bytes > maxBytes) throw new PointSpeakApiError(413, 'REQUEST_TOO_LARGE', `请求过大（${(bytes / 1024 / 1024).toFixed(2)} MiB > ${(maxBytes / 1024 / 1024).toFixed(0)} MiB），请缩短后重说`);
   const timeout = AbortSignal.timeout(timeoutMs);
   const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
   let res: Response;
   try {
-    res = await fetch(path, { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: combined });
+    res = await fetch(path, { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: payload, signal: combined });
   } catch (error) {
     if (signal?.aborted) throw new PointSpeakApiError(0, 'ABORTED', '请求已取消');
     if (timeout.aborted) throw new PointSpeakApiError(0, 'TIMEOUT', `请求超时（${Math.round(timeoutMs / 1000)} 秒）`);
@@ -43,12 +48,26 @@ async function postJson<T>(path: string, body: unknown, timeoutMs: number, signa
     const detail = json && typeof json === 'object' ? (json as { code?: string; message?: string }) : {};
     throw new PointSpeakApiError(res.status, detail.code ?? `HTTP_${res.status}`, detail.message ?? `请求失败（HTTP ${res.status}）`);
   }
+  if (json === null || typeof json !== 'object') throw new PointSpeakApiError(502, 'BAD_RESPONSE', '服务端返回了无法解析的响应');
   return json as T;
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
+/** Minimal shape check so a malformed 200 fails the turn instead of breaking the engine. */
+export function assertAlignmentResponse(v: unknown): asserts v is AlignmentResponse {
+  const plan = isObj(v) ? v.plan : null;
+  const ok = isObj(v) && isObj(plan) && typeof plan.turnId === 'string' && typeof plan.revision === 'number' && ['ready', 'clarify', 'unresolved'].includes(plan.status as string)
+    && Array.isArray(plan.bindings) && Array.isArray(plan.operations) && isObj(plan.intent) && Array.isArray(v.mentions) && typeof v.rawTranscript === 'string' && isObj(v.diagnostics);
+  if (!ok) throw new PointSpeakApiError(502, 'BAD_RESPONSE', '服务端响应缺少必要字段');
 }
 
 export const createSession = () => postJson<SessionInfo>('/api/copilot/sessions', {}, 15_000);
 
-export const alignAndEdit = (request: AlignRequest, signal?: AbortSignal) => postJson<AlignmentResponse>('/api/align-and-edit', request, 65_000, signal);
+export async function alignAndEdit(request: AlignRequest, signal?: AbortSignal): Promise<AlignmentResponse> {
+  const json = await postJson<unknown>('/api/align-and-edit', request, 65_000, signal);
+  assertAlignmentResponse(json);
+  return json;
+}
 
 export const leaveSession = (sessionToken: string) => postJson<{ ok: boolean }>('/api/copilot/leave', { sessionToken }, 8_000);
 

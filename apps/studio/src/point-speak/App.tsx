@@ -46,9 +46,9 @@ export function App({ deps }: { deps: EngineDeps }) {
         </div>
         <div className="ps-controls">
           <span className={`ps-conn is-${view.connection}`} data-testid="connection">{CONNECTION_TEXT[view.connection]}{view.rtc && live ? ` · RTC ${view.rtc}` : ''}</span>
-          {live || view.connection === 'stopping'
+          {live || view.connection === 'stopping' || view.connection === 'starting'
             ? <button type="button" className="ps-btn" onClick={() => void engine.stop()} disabled={view.connection === 'stopping'}>停止</button>
-            : <button type="button" className="ps-btn ps-btn-primary" onClick={() => void engine.start()} disabled={view.connection === 'starting'} data-testid="start">开始（允许麦克风）</button>}
+            : <button type="button" className="ps-btn ps-btn-primary" onClick={() => void engine.start()} data-testid="start">开始（允许麦克风）</button>}
           <button type="button" className="ps-btn" onClick={() => engine.sealManually()} disabled={!live || view.turn.phase !== 'capturing'} title="快捷键 Enter">说完</button>
           <button type="button" className="ps-btn" onClick={() => engine.undo()} disabled={view.scene.past.length === 0}>撤销上一轮</button>
           <button type="button" className="ps-btn" onClick={() => engine.reset()}>重置</button>

@@ -9,7 +9,7 @@ import type { CaptureBlock, CaptureHandle } from './audio/capture-worklet.ts';
 import { activeTurnOf, DEFAULT_TURN_CONFIG, initialTurnState, reduceTurn, type TurnConfig, type TurnEvent, type TurnState, type TurnStep } from './turn-coordinator.ts';
 import { PointerHistory } from './pointer-tracker.ts';
 import { buildClip } from './clip.ts';
-import type { AlignRequest, SessionInfo } from './api.ts';
+import { PointSpeakApiError, type AlignRequest, type SessionInfo } from './api.ts';
 import type { RtcHandle, RtcState } from './agora-transport.ts';
 import { INITIAL_SCENE, labelOf } from './scene-model.ts';
 
@@ -21,11 +21,15 @@ export interface EngineDeps {
   startRtc(session: SessionInfo, onState: (state: RtcState, detail?: string) => void): Promise<RtcHandle>;
   startCapture(track: MediaStreamTrack, onBlock: (b: CaptureBlock) => void, onState: (s: AudioContextState) => void): Promise<CaptureHandle>;
   now(): number;
+  /** Wall clock (epoch ms) for session expiry; defaults to Date.now. */
+  wallNow?: () => number;
   configVersion: string;
   /** How long before speech start pointer history is sent (covers the resolver's lookback). */
   pointerLeadMs?: number;
   clarifyTimeoutMs?: number;
 }
+
+class Superseded extends Error {}
 
 export type Connection = 'idle' | 'starting' | 'live' | 'stopping' | 'error';
 
@@ -36,7 +40,11 @@ export interface TurnRecord {
   request: Omit<AlignRequest, 'sessionToken'> | null;
   alignment: AlignmentResponse | null;
   receipt: ExecutionReceipt | null;
+  /** The plan actually executed (after clarification), or the last plan if nothing ran. */
+  finalPlan: EditPlan | null;
   outcome: string;
+  /** Why the turn ended when it did not apply (cancel, timeout, failure, rejection). */
+  terminal: string | null;
   timings: Record<string, number | null>;
 }
 
@@ -72,6 +80,8 @@ export class PointSpeakEngine {
   private clarifyTimer: ReturnType<typeof setTimeout> | null = null;
   private landingTimer: ReturnType<typeof setTimeout> | null = null;
   private applied = new Map<string, ExecutionReceipt>();
+  private generation = 0;
+  private expiry: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly deps: EngineDeps) {
     this.view = { connection: 'idle', rtc: null, error: null, turn: initialTurnState, status: STATUS.idle, transcript: '', receipt: '', scene: createSceneHistory(INITIAL_SCENE), pending: null, landing: [], highlights: [], last: null };
@@ -85,41 +95,76 @@ export class PointSpeakEngine {
 
   async start(): Promise<void> {
     if (this.view.connection === 'starting' || this.view.connection === 'live') return;
+    // Every start/stop/pagehide bumps the generation; an older start that resumes after an await tears down what
+    // it created instead of going live (e.g. pagehide or 停止 while the session request is still pending).
+    const gen = ++this.generation;
+    const current = () => gen === this.generation;
     this.set({ connection: 'starting', error: null, status: '正在连接…' });
+    let session: SessionInfo | null = null, rtc: RtcHandle | null = null, capture: CaptureHandle | null = null;
     try {
-      this.session = await this.deps.createSession();
-      this.rtc = await this.deps.startRtc(this.session, (rtc, detail) => this.set({ rtc, ...(rtc === 'failed' ? { error: `RTC 连接失败：${detail ?? ''}` } : {}) }));
-      this.capture = await this.deps.startCapture(this.rtc.track, b => this.onBlock(b), s => { if (s !== 'running' && this.pipeline) this.onPipeline([this.pipeline.invalidate(`AudioContext ${s}`, this.pipeline.ring.availableTo ?? 0)]); });
-      this.pipeline = new CapturePipeline(this.capture.sampleRate);
-      this.turnConfig = { ...DEFAULT_TURN_CONFIG, sampleRate: this.capture.sampleRate };
-      this.dispatch({ type: 'session-start', epochId: this.pipeline.epochId });
-      this.tick = setInterval(() => this.onTick(), 200);
-      this.set({ connection: 'live' });
+      session = await this.deps.createSession();
+      if (!current()) throw new Superseded();
+      rtc = await this.deps.startRtc(session, (state, detail) => this.onRtcState(gen, state, detail));
+      if (!current()) throw new Superseded();
+      capture = await this.deps.startCapture(rtc.track, b => this.onBlock(b), s => { if (s !== 'running' && this.pipeline) this.onPipeline([this.pipeline.invalidate(`AudioContext ${s}`, this.pipeline.ring.availableTo ?? 0)]); });
+      if (!current()) throw new Superseded();
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      await this.teardown();
-      this.set({ connection: 'error', error: `无法开始：${message}`, status: '未开始' });
+      await capture?.stop().catch(() => undefined);
+      await rtc?.stop().catch(() => undefined);
+      if (session) await this.deps.leaveSession(session.sessionToken).catch(() => undefined);
+      if (error instanceof Superseded) return;
+      if (current()) this.set({ connection: 'error', error: `无法开始：${error instanceof Error ? error.message : String(error)}`, status: '未开始' });
+      return;
     }
+    this.session = session; this.rtc = rtc; this.capture = capture;
+    this.pipeline = new CapturePipeline(capture.sampleRate);
+    this.turnConfig = { ...DEFAULT_TURN_CONFIG, sampleRate: capture.sampleRate };
+    this.dispatch({ type: 'session-start', epochId: this.pipeline.epochId });
+    this.tick = setInterval(() => this.onTick(), 200);
+    // Session/RTC token lifetime: end the session at expiry and ask to start again (FR-08).
+    const msLeft = session.expiresAt - (this.deps.wallNow ?? Date.now)();
+    this.expiry = setTimeout(() => void this.end('会话已到期，请重新开始'), Math.max(0, msLeft));
+    this.set({ connection: 'live' });
   }
 
   async stop(): Promise<void> {
     if (this.view.connection === 'idle' || this.view.connection === 'stopping') return;
+    this.generation++;
     this.set({ connection: 'stopping' });
     this.dispatch({ type: 'session-stop' });
     await this.teardown();
     this.set({ connection: 'idle', rtc: null, status: STATUS.idle });
   }
 
-  /** pagehide: stop locally and release the remote session with a beacon. */
+  /** Ends a live session for a reason the user must see (expiry, RTC lost, token rejected). */
+  private async end(reason: string): Promise<void> {
+    if (this.view.connection !== 'live') return;
+    this.generation++;
+    this.dispatch({ type: 'session-stop' });
+    await this.teardown();
+    this.set({ connection: 'error', rtc: null, error: reason, status: STATUS.idle });
+  }
+
+  private onRtcState(gen: number, state: RtcState, detail?: string): void {
+    if (gen !== this.generation) return;
+    this.set({ rtc: state });
+    if (state === 'failed' || (state === 'disconnected' && this.view.connection === 'live')) void this.end(`RTC 连接已断开${detail ? `（${detail}）` : ''}，请重新开始`);
+  }
+
+  /** pagehide: freeze everything at once, release the remote session with a beacon, and show the stopped state. */
   pageHide(): void {
+    this.generation++;
     if (this.session) this.deps.leaveSessionBeacon(this.session.sessionToken);
     this.session = null;
+    this.dispatch({ type: 'session-stop' });
     void this.teardown();
+    this.set({ connection: 'idle', rtc: null, status: '页面已离开，会话已结束' });
   }
 
   private async teardown(): Promise<void> {
     if (this.tick) clearInterval(this.tick);
-    this.tick = null;
+    if (this.expiry) clearTimeout(this.expiry);
+    this.tick = null; this.expiry = null;
     this.inflight?.abort();
     this.inflight = null;
     this.waiting = null;
@@ -176,7 +221,11 @@ export class PointSpeakEngine {
       this.inflight?.abort(); this.inflight = null; this.waiting = null; this.clearClarify();
       Object.assign(patch, { pending: null, highlights: [] });
       const o = step.state.lastOutcome;
-      if (o && o.kind !== 'applied') patch.receipt = o.kind === 'cancelled' ? `已取消：${o.message}` : `未执行：${o.message}`;
+      if (o && o.kind !== 'applied') {
+        patch.receipt = o.kind === 'cancelled' ? `已取消：${o.message}` : `未执行：${o.message}`;
+        patch.landing = []; // clarification location markers must not outlive the turn
+      }
+      if (o && this.view.last?.turnId === o.turnId) patch.last = { ...this.view.last, outcome: o.kind, terminal: o.kind === 'applied' ? null : o.message };
     }
     this.set(patch);
     for (const effect of step.effects) {
@@ -200,7 +249,7 @@ export class PointSpeakEngine {
       turnId, revision, configVersion: this.deps.configVersion, audio: { wavBase64: clip.wavBase64, meta: clip.meta },
       pointer: this.pointer.between(window.from, window.to), scene: this.view.scene.current,
     };
-    const record: TurnRecord = { turnId, sealReason, window, request, alignment: null, receipt: null, outcome: 'processing', timings: { resampleMs: Math.round(clip.resampleMs), wavBytes: clip.wavBytes } };
+    const record: TurnRecord = { turnId, sealReason, window, request, alignment: null, receipt: null, finalPlan: null, outcome: 'processing', terminal: null, timings: { resampleMs: Math.round(clip.resampleMs), wavBytes: clip.wavBytes } };
     this.set({ last: record, receipt: '', transcript: '' });
     const controller = new AbortController();
     this.inflight = controller;
@@ -210,7 +259,7 @@ export class PointSpeakEngine {
     } catch (error) {
       if (controller.signal.aborted) return;
       this.dispatch({ type: 'response', turnId, revision, outcome: 'failed', message: error instanceof Error ? error.message : String(error) });
-      this.set({ last: { ...record, outcome: 'failed' } });
+      if (error instanceof PointSpeakApiError && error.status === 401) void this.end('会话已失效，请重新开始');
       return;
     }
     if (this.inflight === controller) this.inflight = null;
@@ -218,9 +267,12 @@ export class PointSpeakEngine {
     const timings = { ...record.timings, responseLatencyMs: latency, timingRequestMs: alignment.diagnostics.timingRequestMs, intentRequestMs: alignment.diagnostics.intentRequestMs };
     const plan = alignment.plan;
     if (plan.turnId !== turnId || plan.revision !== revision) { this.dispatch({ type: 'response', turnId, revision, outcome: 'failed', message: '响应与当前轮次不匹配' }); return; }
+    const active = this.view.turn.turn;
+    if (!active || active.turnId !== turnId || active.revision !== revision) return; // late, cancelled or foreign: leave the record as ended
+    // Record the evidence before dispatching, so an unresolved outcome's terminal reason is written on top of it.
+    this.set({ transcript: alignment.rawTranscript, last: { ...record, alignment, finalPlan: plan, timings, outcome: plan.status } });
     const accepted = this.dispatch({ type: 'response', turnId, revision, outcome: plan.status, message: plan.issues.join('；') || '无法确定要修改的元素或位置' });
-    if (accepted.dropped) return; // late, cancelled or foreign
-    this.set({ transcript: alignment.rawTranscript, last: { ...record, alignment, timings, outcome: plan.status } });
+    if (accepted.dropped) return;
     if (plan.status === 'ready') this.applyPlan(plan);
     else if (plan.status === 'clarify') this.openClarify(alignment);
   }
@@ -231,7 +283,7 @@ export class PointSpeakEngine {
     if (result.status === 'duplicate') { this.dispatch({ type: 'applied', turnId: plan.turnId, revision: plan.revision }); return; }
     this.applied.set(plan.planId, result.receipt);
     const receipt = describeReceipt(result.receipt);
-    this.set({ scene: commitScene(this.view.scene, result.nextScene), receipt, landing: result.landingMarkers, last: this.view.last && { ...this.view.last, receipt: result.receipt, outcome: 'applied' } });
+    this.set({ scene: commitScene(this.view.scene, result.nextScene), receipt, landing: result.landingMarkers, last: this.view.last && this.view.last.turnId === plan.turnId ? { ...this.view.last, receipt: result.receipt, finalPlan: plan, outcome: 'applied' } : this.view.last });
     this.flashLanding();
     this.dispatch({ type: 'applied', turnId: plan.turnId, revision: plan.revision, message: receipt });
     this.set({ receipt });

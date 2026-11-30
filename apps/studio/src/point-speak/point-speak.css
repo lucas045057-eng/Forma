@@ -46,7 +46,8 @@ body { margin: 0; }
 .ps-chip-quiet { border-color: #b8a98f; color: var(--ps-muted); }
 
 .ps-stage { overflow-x: auto; }
-.ps-canvas { position: relative; overflow: hidden; background: var(--ps-paper); border: 1px solid var(--ps-line); border-radius: 6px; cursor: crosshair; user-select: none; }
+/* outline, not border: a border would offset absolutely positioned children from the pointer origin by 1 px */
+.ps-canvas { position: relative; overflow: hidden; background: var(--ps-paper); outline: 1px solid var(--ps-line); border-radius: 6px; cursor: crosshair; user-select: none; }
 .ps-decor { position: absolute; inset: 0; pointer-events: none; }
 .ps-nav { position: absolute; left: 0; right: 0; top: 0; height: 64px; padding: 0 48px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--ps-line); font-size: 12px; }
 .ps-brand { font: 24px Georgia, "SimSun", serif; letter-spacing: 5px; }
@@ -68,7 +69,7 @@ body { margin: 0; }
 .ps-band h2 { font: 18px/1.5 Georgia, "SimSun", serif; margin: 4px 0 0; padding-top: 0; }
 .ps-blank { position: absolute; display: grid; place-items: center; border: 1px dashed #cdbfa6; border-radius: 6px; color: #b3a283; font-size: 12px; letter-spacing: 2px; }
 
-.ps-el { position: absolute; z-index: var(--z-canvas-elements); border-radius: 4px; transition: background-color .25s, left .3s, top .3s; }
+.ps-el { position: absolute; z-index: var(--z-canvas-elements); border-radius: 4px; transition: background-color .25s; } /* no left/top transition: the DOM must match the committed scene version immediately */
 .ps-button { display: grid; place-items: center; border: 1px solid var(--ps-accent); font-size: 13px; }
 .ps-card { padding: 12px 14px; border: 1px solid #e3d8c4; text-align: left; }
 .ps-card-number { font: italic 18px Georgia, serif; opacity: .7; }

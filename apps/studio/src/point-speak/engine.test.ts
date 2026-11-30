@@ -2,22 +2,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { compileEditPlan } from '@spatial/shared/point-speak';
 import type { AlignmentResponse, Binding, StructuredIntent } from '@spatial/shared/deixis';
 import { PointSpeakEngine, type EngineDeps } from './engine.ts';
-import type { AlignRequest } from './api.ts';
+import { PointSpeakApiError, alignAndEdit, type AlignRequest, type SessionInfo } from './api.ts';
+import type { RtcState } from './agora-transport.ts';
 import type { CaptureBlock } from './audio/capture-worklet.ts';
 import { INITIAL_SCENE } from './scene-model.ts';
 
 const RATE = 48_000;
 
-function harness(respond: (req: AlignRequest) => Promise<AlignmentResponse>) {
+function harness(respond: (req: AlignRequest) => Promise<AlignmentResponse>, session: () => Promise<SessionInfo> = async () => ({ appId: 'app', channel: 'ch', uid: 1, rtcToken: 't', sessionToken: 'pst1.a.b', expiresAt: 900_000 })) {
   let onBlock: ((b: CaptureBlock) => void) | null = null;
   let frames = 0;
-  const calls = { leave: 0, rtcStop: 0, captureStop: 0, requests: [] as AlignRequest[] };
+  const calls = { leave: 0, beacon: 0, rtcStart: 0, rtcStop: 0, captureStop: 0, requests: [] as AlignRequest[], rtcState: null as null | ((s: RtcState, d?: string) => void) };
   const deps: EngineDeps = {
-    createSession: async () => ({ appId: 'app', channel: 'ch', uid: 1, rtcToken: 't', sessionToken: 'pst1.a.b', expiresAt: 0 }),
+    createSession: session,
+    wallNow: () => 0,
     alignAndEdit: req => { calls.requests.push(req); return respond(req); },
     leaveSession: async () => { calls.leave++; return {}; },
-    leaveSessionBeacon: () => true,
-    startRtc: async () => ({ track: {} as MediaStreamTrack, stop: async () => { calls.rtcStop++; } }),
+    leaveSessionBeacon: () => { calls.beacon++; return true; },
+    startRtc: async (_s, onState) => { calls.rtcStart++; calls.rtcState = onState; return { track: {} as MediaStreamTrack, stop: async () => { calls.rtcStop++; } }; },
     startCapture: async (_track, cb) => {
       onBlock = cb;
       return { context: { get currentTime() { return frames / RATE; } } as AudioContext, sampleRate: RATE, stop: async () => { calls.captureStop++; } };
@@ -131,5 +133,107 @@ describe('PointSpeakEngine', () => {
     engine.undo();
     expect(engine.getView().scene.current.elements.find(e => e.id === 'btn-save')!.background).toBe('#faf6ee');
     expect(engine.getView().scene.current.version).toBe(2);
+  });
+});
+
+describe('PointSpeakEngine lifecycle (T04 review round 1)', () => {
+  it('pagehide or 停止 while the session is still starting never goes live and releases what was created', async () => {
+    for (const action of ['pagehide', 'stop'] as const) {
+      let resolveSession: ((s: SessionInfo) => void) | null = null;
+      const h = harness(async req => twoColours(req, 'ready'), () => new Promise(r => { resolveSession = r; }));
+      const engine = new PointSpeakEngine(h.deps);
+      const starting = engine.start();
+      if (action === 'pagehide') engine.pageHide(); else await engine.stop();
+      resolveSession!({ appId: 'app', channel: 'ch', uid: 1, rtcToken: 't', sessionToken: 'pst1.a.b', expiresAt: 900_000 });
+      await starting;
+      expect(engine.getView().connection).toBe('idle');
+      expect(h.calls.rtcStart).toBe(0);
+      expect(h.calls.leave).toBe(1);
+    }
+  });
+
+  it('pagehide while live freezes the session and shows it as ended', async () => {
+    const h = harness(async req => twoColours(req, 'ready'));
+    const engine = new PointSpeakEngine(h.deps);
+    await engine.start();
+    engine.pageHide();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(engine.getView()).toMatchObject({ connection: 'idle', turn: { phase: 'idle' } });
+    expect(h.calls).toMatchObject({ beacon: 1, rtcStop: 1, captureStop: 1 });
+  });
+
+  it('ends the session at expiry, on RTC loss, and when the server rejects the token', async () => {
+    let h = harness(async req => twoColours(req, 'ready'), async () => ({ appId: 'app', channel: 'ch', uid: 1, rtcToken: 't', sessionToken: 'x', expiresAt: 1000 }));
+    let engine = new PointSpeakEngine(h.deps);
+    await engine.start();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(engine.getView()).toMatchObject({ connection: 'error', error: expect.stringMatching(/到期/) });
+    expect(h.calls.captureStop).toBe(1);
+
+    h = harness(async req => twoColours(req, 'ready'));
+    engine = new PointSpeakEngine(h.deps);
+    await engine.start();
+    h.calls.rtcState!('disconnected', 'NETWORK_ERROR');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(engine.getView()).toMatchObject({ connection: 'error', error: expect.stringMatching(/RTC 连接已断开/) });
+
+    h = harness(async () => { throw new PointSpeakApiError(401, 'SESSION_INVALID', 'expired'); });
+    engine = new PointSpeakEngine(h.deps);
+    await engine.start();
+    await h.feed([[0.5, 0], [1, 0.3], [1, 0]]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(engine.getView()).toMatchObject({ connection: 'error', error: expect.stringMatching(/失效/) });
+  });
+
+  it('a failed or malformed response ends the turn and the next utterance is accepted', async () => {
+    let n = 0;
+    const h = harness(async req => { if (n++ === 0) throw new PointSpeakApiError(502, 'BAD_RESPONSE', '服务端响应缺少必要字段'); return twoColours(req, 'ready'); });
+    const engine = new PointSpeakEngine(h.deps);
+    await engine.start();
+    await h.feed([[0.5, 0], [1, 0.3], [1, 0]]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(engine.getView()).toMatchObject({ turn: { phase: 'listening' }, receipt: expect.stringMatching(/未执行/), last: { outcome: 'failed', terminal: expect.stringMatching(/缺少/) } });
+    await h.feed([[1, 0.3], [1, 0]]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(engine.getView().scene.current.version).toBe(1);
+  });
+
+  it('keeps the submitted scene, the executed (clarified) plan and the end state in the turn record', async () => {
+    const h = harness(async req => twoColours(req, 'clarify'));
+    const engine = new PointSpeakEngine(h.deps);
+    await engine.start();
+    await h.feed([[0.5, 0], [1, 0.3], [1, 0]]);
+    await vi.advanceTimersByTimeAsync(10);
+    const mentionId = engine.getView().pending!.bindings[0].mentionId;
+    engine.confirm(mentionId, { kind: 'element', elementId: 'btn-buy' });
+    const last = engine.getView().last!;
+    expect(last.request!.scene.version).toBe(0);
+    expect(last.finalPlan).toMatchObject({ status: 'ready', revision: 1, operations: [{ elementId: 'btn-buy' }] });
+    expect(last.alignment!.plan.status).toBe('clarify');
+    expect(last.outcome).toBe('applied');
+    // A cancelled turn records why it ended, and location markers are cleared.
+    await h.feed([[1, 0.3], [1, 0]]);
+    await vi.advanceTimersByTimeAsync(10);
+    engine.cancelPending();
+    expect(engine.getView()).toMatchObject({ landing: [], last: { outcome: 'cancelled', terminal: '已取消本轮' } });
+  });
+});
+
+describe('api.ts boundary', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+  const request = (wavBase64: string): AlignRequest => ({ sessionToken: 's', turnId: 't', revision: 0, configVersion: 'v1', audio: { wavBase64, meta: {} as AlignRequest['audio']['meta'] }, pointer: [], scene: { version: 0, width: 1, height: 1, elements: [] } });
+
+  it('refuses a request body over 2 MiB before sending it', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(alignAndEdit(request('A'.repeat(2_200_000)))).rejects.toMatchObject({ status: 413, code: 'REQUEST_TOO_LARGE' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('turns a 200 with HTML or a missing field into a BAD_RESPONSE error', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('<html></html>', { status: 200, headers: { 'Content-Type': 'text/html' } })));
+    await expect(alignAndEdit(request('A'))).rejects.toMatchObject({ code: 'BAD_RESPONSE' });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ plan: { turnId: 't', revision: 0, status: 'ready', bindings: [], operations: [], intent: {} }, mentions: [], rawTranscript: '' }), { status: 200 })));
+    await expect(alignAndEdit(request('A'))).rejects.toMatchObject({ code: 'BAD_RESPONSE' });
   });
 });

@@ -36,9 +36,10 @@ export async function startRtc(session: SessionInfo, onState: (state: RtcState, 
   return {
     track: published.getMediaStreamTrack(),
     async stop() {
-      await client.unpublish([published]).catch(() => undefined);
-      await client.leave().catch(() => undefined);
+      // Release the microphone first; network cleanup must not keep it open (weak network / reconnecting).
       published.close();
+      const cleanup = (async () => { await client.unpublish([published]).catch(() => undefined); await client.leave().catch(() => undefined); })();
+      await Promise.race([cleanup, new Promise(resolve => setTimeout(resolve, 3000))]);
     },
   };
 }
