@@ -31,7 +31,7 @@
   - 脱敏诊断与导出 `trace.ts`；在真实 Chromium 页面实测共享麦克风轨道接入 `AgoraRTC` + `AudioWorklet` 无静音帧/释放冲突及中文停顿切句表现，结果回填 `docs/evidence/capability-probe.md`。
 - **门禁**：遵守 `apps/studio/src/arch-guard.test.ts` 零棘轮约束；studio 单测与类型检查全绿。
 
-### [ ] T04 同页受控「木间香薰商品页」画布、可视化落点标记与试用页 UI
+### [~] T04 同页受控「木间香薰商品页」画布、可视化落点标记与试用页 UI
 - **文件**：`apps/studio/point-speak.html`、`apps/studio/vite.point-speak.config.ts`、`apps/studio/src/point-speak/{main,App,PointSpeakScene,LandingMarkers,agora-transport,api,point-speak.css}.ts(x)`。
 - **产出**：
   - 同页直接渲染受控版「木间香薰商品页」（复用 `templates/product-page` 的暖米纸面版式、3 个共享 `<Button>` 实例、3 张卖点卡片、纯 CSS 琥珀瓶视觉占位与留白区，剥离 Three.js 依赖；挂载稳定 `data-el-id` 与清晰实例徽标 A～F）；

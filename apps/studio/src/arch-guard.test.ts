@@ -11,6 +11,8 @@ const RAW_FETCH_TRANSPORT_ALLOWLIST = new Set([
   'lux3d-api.ts',
   'speech-api.ts',
   'EventCenter.tsx',
+  // Network boundary of the standalone 边说边指 trial page (same-origin /api/* only).
+  'point-speak/api.ts',
 ]);
 
 // Ratchet baselines (ai-native-garden): 全部历史棘轮已清零为 {}，对 src/ 全量源码强制零容忍上限
