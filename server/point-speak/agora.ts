@@ -6,6 +6,7 @@ import { ServerHttpError } from './http.ts';
 import { signSessionToken, type SessionPayload } from './session.ts';
 
 const { RtcRole, RtcTokenBuilder } = AgoraToken;
+const HEX_32 = /^[0-9a-f]{32}$/i;
 
 export interface CreatedRtcSession {
   appId: string;
@@ -25,6 +26,9 @@ export function createRtcSession(env: PointSpeakEnv, nowMs = Date.now()): Create
   if (missing.length > 0) {
     throw new ServerHttpError(503, 'NOT_CONFIGURED', `服务端缺少配置：${missing.join(', ')}`);
   }
+  if (!HEX_32.test(env.agoraAppId) || !HEX_32.test(env.agoraAppCertificate)) {
+    throw new ServerHttpError(503, 'NOT_CONFIGURED', 'AGORA_APP_ID 或 AGORA_APP_CERTIFICATE 格式无效（需为 32 位十六进制字符串）');
+  }
 
   const sessionId = crypto.randomUUID();
   const channel = `ps_${crypto.randomBytes(6).toString('hex')}`;
@@ -41,6 +45,9 @@ export function createRtcSession(env: PointSpeakEnv, nowMs = Date.now()): Create
     ttlSec,
     ttlSec,
   );
+  if (typeof rtcToken !== 'string' || !rtcToken.startsWith('007') || rtcToken.length < 40) {
+    throw new ServerHttpError(502, 'AGORA_TOKEN_FAILED', '签发 Agora RTC Token 失败');
+  }
 
   const payload: SessionPayload = {
     v: 1,

@@ -165,7 +165,7 @@ try {
     smokeScript,
     `
 import { Readable } from 'node:stream';
-const call = async (modPath, bodyObj, extraEnv = {}) => {
+const call = async (modPath, bodyObj, extraEnv = {}, headers = {}) => {
   for (const k of ['AGORA_APP_ID','AGORA_APP_CERTIFICATE','AGORA_CUSTOMER_ID','AGORA_CUSTOMER_SECRET','SESSION_SIGNING_SECRET','GEMINI_API_KEY','APP_ORIGIN']) {
     delete process.env[k];
   }
@@ -175,7 +175,7 @@ const call = async (modPath, bodyObj, extraEnv = {}) => {
   const req = Readable.from(raw.length ? [raw] : []);
   req.method = 'POST';
   req.url = '/api/test';
-  req.headers = { host: '127.0.0.1', 'content-type': 'application/json', 'content-length': String(raw.length) };
+  req.headers = { host: '127.0.0.1', 'content-type': 'application/json', 'content-length': String(raw.length), ...headers };
   req.complete = true;
   let status = 0;
   let out = '';
@@ -190,19 +190,24 @@ const call = async (modPath, bodyObj, extraEnv = {}) => {
 };
 const s503 = await call('./api/copilot/sessions.func/index.mjs', {});
 if (s503.status !== 503 || s503.json?.code !== 'NOT_CONFIGURED') throw new Error('sessions missing-env expected 503, got ' + JSON.stringify(s503));
-const l503 = await call('./api/copilot/leave.func/index.mjs', { sessionToken: 'x' });
+const l503 = await call('./api/copilot/leave.func/index.mjs', { sessionToken: 'x' }, { APP_ORIGIN: 'http://127.0.0.1' }, { origin: 'http://127.0.0.1' });
 if (l503.status !== 503 || l503.json?.code !== 'NOT_CONFIGURED') throw new Error('leave missing-env expected 503, got ' + JSON.stringify(l503));
-const a503 = await call('./api/align-and-edit.func/index.mjs', { sessionToken: 'x' });
+const a503 = await call('./api/align-and-edit.func/index.mjs', { sessionToken: 'x' }, { APP_ORIGIN: 'http://127.0.0.1' }, { origin: 'http://127.0.0.1' });
 if (a503.status !== 503 || a503.json?.code !== 'NOT_CONFIGURED') throw new Error('align missing-env expected 503, got ' + JSON.stringify(a503));
-const s200 = await call('./api/copilot/sessions.func/index.mjs', {}, {
+const credsOnly = {
   AGORA_APP_ID: '00000000000000000000000000000000',
   AGORA_APP_CERTIFICATE: '11111111111111111111111111111111',
   SESSION_SIGNING_SECRET: 'smoke-test-secret'
-});
+};
+const noOrigin = await call('./api/copilot/sessions.func/index.mjs', {}, credsOnly);
+if (noOrigin.status !== 503 || noOrigin.json?.code !== 'NOT_CONFIGURED') throw new Error('sessions missing APP_ORIGIN expected 503, got ' + JSON.stringify(noOrigin));
+const badOrigin = await call('./api/copilot/sessions.func/index.mjs', {}, { ...credsOnly, APP_ORIGIN: 'http://127.0.0.1' }, { origin: 'https://evil.example.com' });
+if (badOrigin.status !== 403 || badOrigin.json?.code !== 'FORBIDDEN_ORIGIN') throw new Error('sessions cross-origin expected 403, got ' + JSON.stringify(badOrigin));
+const s200 = await call('./api/copilot/sessions.func/index.mjs', {}, { ...credsOnly, APP_ORIGIN: 'http://127.0.0.1' }, { origin: 'http://127.0.0.1' });
 if (s200.status !== 200 || !String(s200.json?.rtcToken).startsWith('007') || !String(s200.json?.sessionToken).startsWith('pst1.')) {
   throw new Error('sessions token check failed: ' + JSON.stringify(s200));
 }
-console.log('Isolated zero-node_modules bundle smoke check passed (3/3 503 + agora-token 200)');
+console.log('Isolated zero-node_modules bundle smoke check passed (4x 503 + 403 + agora-token 200)');
 `,
   );
   const res = spawnSync(process.execPath, [smokeScript], {

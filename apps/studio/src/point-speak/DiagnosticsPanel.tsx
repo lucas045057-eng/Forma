@@ -14,7 +14,8 @@ export function DiagnosticsPanel({ last, pointer, scene, configVersion }: Props)
   const exportTrace = () => {
     if (!last) return;
     const trace = buildTrace({
-      mode: 'live', configVersion, codeVersion: import.meta.env.VITE_POINT_SPEAK_COMMIT ?? null, turnId: last.turnId, sealReason: last.sealReason,
+      mode: last.alignment?.provider.timingProvider.startsWith('synthetic') ? 'synthetic' : 'live',
+      configVersion, codeVersion: import.meta.env.VITE_POINT_SPEAK_COMMIT ?? null, turnId: last.turnId, sealReason: last.sealReason,
       // The scene as submitted (the plan's input), not the current one, so the turn can be replayed exactly.
       scene: last.request?.scene ?? scene, audio: last.request?.audio.meta ?? null, audioWavBase64: last.request?.audio.wavBase64 ?? null,
       pointer: includeFullPointer ? pointer.all() : last.request?.pointer ?? [], turnWindowMs: last.window,

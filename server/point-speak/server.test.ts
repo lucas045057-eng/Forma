@@ -18,6 +18,7 @@ import { MAX_WAV_BYTES } from './wav-check.ts';
 function baseEnv(overrides: Partial<PointSpeakEnv> = {}): PointSpeakEnv {
   return {
     ...readPointSpeakEnv({}),
+    appOrigin: 'http://localhost',
     agoraAppId: '95b60794d09c4a36ac90d9716e7a7b95',
     agoraAppCertificate: '0123456789abcdef0123456789abcdef',
     agoraCustomerId: 'cid_test_value_123',
@@ -27,6 +28,16 @@ function baseEnv(overrides: Partial<PointSpeakEnv> = {}): PointSpeakEnv {
     ...overrides,
   };
 }
+
+function tamperToken(token: string): string {
+  const parts = token.split('.');
+  const sig = Buffer.from(parts[2], 'base64url');
+  sig[0] ^= 0x01;
+  parts[2] = sig.toString('base64url');
+  return parts.join('.');
+}
+
+const ORIGIN_HEADER = { origin: 'http://localhost' };
 
 const SAMPLE_SCENE: SceneSnapshot = {
   version: 0,
@@ -87,21 +98,38 @@ function utf8WordInfo(text: string, chars: Array<{ char: string; startSec: strin
 }
 
 describe('stateless session & Agora isolation', () => {
-  it('returns 503 (never silent mock) when credentials are missing', async () => {
-    const env = readPointSpeakEnv({});
-    const res = await handleSessions(new Request('http://localhost/api/copilot/sessions', { method: 'POST' }), env);
+  it('returns 503 (never silent mock) when APP_ORIGIN or Agora/signing credentials are missing or invalid', async () => {
+    const emptyEnv = readPointSpeakEnv({});
+    const noOriginRes = await handleSessions(
+      new Request('http://localhost/api/copilot/sessions', { method: 'POST', headers: { origin: 'https://evil.example.com' } }),
+      baseEnv({ appOrigin: '' }),
+    );
+    expect(noOriginRes.status).toBe(503);
+    expect(((await noOriginRes.json()) as { code: string }).code).toBe('NOT_CONFIGURED');
+
+    const res = await handleSessions(
+      new Request('http://localhost/api/copilot/sessions', { method: 'POST', headers: ORIGIN_HEADER }),
+      { ...emptyEnv, appOrigin: 'http://localhost' },
+    );
     expect(res.status).toBe(503);
     const body = (await res.json()) as { code: string; message: string };
     expect(body.code).toBe('NOT_CONFIGURED');
     expect(body.message).toContain('AGORA_APP_ID');
     expect(body.message).toContain('SESSION_SIGNING_SECRET');
+
+    const badCertRes = await handleSessions(
+      new Request('http://localhost/api/copilot/sessions', { method: 'POST', headers: ORIGIN_HEADER }),
+      baseEnv({ agoraAppCertificate: 'not-a-valid-32-hex-cert' }),
+    );
+    expect(badCertRes.status).toBe(503);
+    expect(((await badCertRes.json()) as { code: string }).code).toBe('NOT_CONFIGURED');
   });
 
   it('issues isolated per-visitor channels, 007 RTC token, pst1.* token and epoch-ms expiry', async () => {
     const env = baseEnv();
     const t0 = Date.now();
-    const res1 = await handleSessions(new Request('http://localhost/api/copilot/sessions', { method: 'POST' }), env);
-    const res2 = await handleSessions(new Request('http://localhost/api/copilot/sessions', { method: 'POST' }), env);
+    const res1 = await handleSessions(new Request('http://localhost/api/copilot/sessions', { method: 'POST', headers: ORIGIN_HEADER }), env);
+    const res2 = await handleSessions(new Request('http://localhost/api/copilot/sessions', { method: 'POST', headers: ORIGIN_HEADER }), env);
     expect(res1.status).toBe(200);
     expect(res2.status).toBe(200);
     const s1 = (await res1.json()) as { appId: string; channel: string; uid: number; rtcToken: string; sessionToken: string; expiresAt: number };
@@ -116,23 +144,33 @@ describe('stateless session & Agora isolation', () => {
     if (verified.ok) expect(verified.payload.channel).toBe(s1.channel);
   });
 
-  it('rejects tampered or expired tokens on /align-and-edit and /leave', async () => {
+  it('rejects tampered, non-canonical base64url, or expired tokens on /align-and-edit and /leave', async () => {
     const env = baseEnv();
     const valid = signSessionToken(
       { v: 1, sessionId: 's1', channel: 'c1', userUid: 100001, purpose: 'point-speak', issuedAt: 1000, expiresAt: 2000 },
       env.sessionSigningSecret,
     );
-    const tampered = valid.slice(0, -1) + (valid.endsWith('a') ? 'b' : 'a');
+    const tampered = tamperToken(valid);
 
     const leaveTampered = await handleLeave(
-      new Request('http://localhost/api/copilot/leave', { method: 'POST', body: JSON.stringify({ sessionToken: tampered }) }),
+      new Request('http://localhost/api/copilot/leave', { method: 'POST', headers: ORIGIN_HEADER, body: JSON.stringify({ sessionToken: tampered }) }),
       env,
     );
     expect(leaveTampered.status).toBe(401);
 
+    // Flip trailing non-canonical base64url padding bit: 256-bit HMAC -> 43 chars, last char encodes 2 low unused bits
+    const B64URL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    const parts = valid.split('.');
+    const lastIdx = B64URL.indexOf(parts[2].at(-1)!);
+    const altChar = B64URL[lastIdx ^ 0x01];
+    parts[2] = parts[2].slice(0, -1) + altChar;
+    const nonCanonical = parts.join('.');
+    expect(verifySessionToken(nonCanonical, env.sessionSigningSecret, 1500).ok).toBe(false);
+
     const alignExpired = await runAlignAndEdit(
       new Request('http://localhost/api/align-and-edit', {
         method: 'POST',
+        headers: ORIGIN_HEADER,
         body: JSON.stringify({ sessionToken: valid, turnId: 't1', revision: 0, configVersion: 'v1', audio: makeAudio(), pointer: [], scene: SAMPLE_SCENE }),
       }),
       { env, now: () => 2001 },
@@ -148,7 +186,7 @@ describe('stateless session & Agora isolation', () => {
       env.sessionSigningSecret,
     );
     const resRtc = await handleLeave(
-      new Request('http://localhost/api/copilot/leave', { method: 'POST', body: JSON.stringify({ sessionToken: rtcOnlyToken }) }),
+      new Request('http://localhost/api/copilot/leave', { method: 'POST', headers: ORIGIN_HEADER, body: JSON.stringify({ sessionToken: rtcOnlyToken }) }),
       env,
     );
     expect(resRtc.status).toBe(200);
@@ -160,7 +198,7 @@ describe('stateless session & Agora isolation', () => {
     const mockConflictOk = (async () =>
       new Response(JSON.stringify({ detail: 'ErrConflict', reason: 'Conflict: The task is already in the process of shutting down.' }), { status: 400 })) as typeof fetch;
     const okLeave = await handleLeave(
-      new Request('http://localhost/api/copilot/leave', { method: 'POST', body: JSON.stringify({ sessionToken: withAgentToken }) }),
+      new Request('http://localhost/api/copilot/leave', { method: 'POST', headers: ORIGIN_HEADER, body: JSON.stringify({ sessionToken: withAgentToken }) }),
       env,
       mockConflictOk,
     );
@@ -196,6 +234,7 @@ describe('align-and-edit validation, Gemini parsing, rules vs LLM fallback and r
     const invalidClock = await runAlignAndEdit(
       new Request('http://localhost/api/align-and-edit', {
         method: 'POST',
+        headers: ORIGIN_HEADER,
         body: JSON.stringify({ sessionToken: token, turnId: 't1', revision: 0, configVersion: 'v1', audio: makeAudio(16_000, 'invalid'), pointer: [], scene: SAMPLE_SCENE }),
       }),
       { env, now: () => 5000 },
@@ -208,6 +247,7 @@ describe('align-and-edit validation, Gemini parsing, rules vs LLM fallback and r
     const mismatchRes = await runAlignAndEdit(
       new Request('http://localhost/api/align-and-edit', {
         method: 'POST',
+        headers: ORIGIN_HEADER,
         body: JSON.stringify({ sessionToken: token, turnId: 't1', revision: 0, configVersion: 'v1', audio: audioMismatch, pointer: [], scene: SAMPLE_SCENE }),
       }),
       { env, now: () => 5000 },
@@ -218,6 +258,7 @@ describe('align-and-edit validation, Gemini parsing, rules vs LLM fallback and r
     const bigRes = await runAlignAndEdit(
       new Request('http://localhost/api/align-and-edit', {
         method: 'POST',
+        headers: ORIGIN_HEADER,
         body: JSON.stringify({ sessionToken: token, turnId: 't1', revision: 0, configVersion: 'v1', audio: bigAudio, pointer: [], scene: SAMPLE_SCENE }),
       }),
       { env, now: () => 5000 },
@@ -267,6 +308,7 @@ describe('align-and-edit validation, Gemini parsing, rules vs LLM fallback and r
     const res = await runAlignAndEdit(
       new Request('http://localhost/api/align-and-edit', {
         method: 'POST',
+        headers: ORIGIN_HEADER,
         body: JSON.stringify({ sessionToken: token, turnId: 'turn-1', revision: 0, configVersion: 'v1', audio: makeAudio(32_000), pointer, scene: SAMPLE_SCENE }),
       }),
       { env, timing: createGeminiTimingProvider(env, redactor, fakeGemini), now: () => 5000 },
@@ -295,6 +337,7 @@ describe('align-and-edit validation, Gemini parsing, rules vs LLM fallback and r
     const res = await runAlignAndEdit(
       new Request('http://localhost/api/align-and-edit', {
         method: 'POST',
+        headers: ORIGIN_HEADER,
         body: JSON.stringify({ sessionToken: token, turnId: 't-bad', revision: 0, configVersion: 'v1', audio: makeAudio(32_000), pointer, scene: SAMPLE_SCENE }),
       }),
       {
@@ -332,18 +375,20 @@ describe('align-and-edit validation, Gemini parsing, rules vs LLM fallback and r
     expect(data.plan.operations).toEqual([]);
   });
 
-  it('redacts secrets in upstream timing error messages', async () => {
+  it('never leaks full or partial secrets in upstream timing error messages even past 220 chars', async () => {
     const env = baseEnv();
     const token = signSessionToken(
       { v: 1, sessionId: 's1', channel: 'c1', userUid: 100001, purpose: 'point-speak', issuedAt: 1000, expiresAt: 9_000_000_000 },
       env.sessionSigningSecret,
     );
+    const paddedPrefix = 'x'.repeat(221);
     const leakyGemini = (async () =>
-      new Response(JSON.stringify({ error: `bad x-goog-api-key ${env.geminiApiKey}`, [env.geminiApiKey]: 'boom' }), { status: 403 })) as typeof fetch;
+      new Response(`${paddedPrefix}${env.geminiApiKey}`, { status: 403 })) as typeof fetch;
     const redactor = createRedactor([env.geminiApiKey]);
     const res = await runAlignAndEdit(
       new Request('http://localhost/api/align-and-edit', {
         method: 'POST',
+        headers: ORIGIN_HEADER,
         body: JSON.stringify({ sessionToken: token, turnId: 't-err', revision: 0, configVersion: 'v1', audio: makeAudio(32_000), pointer: [], scene: SAMPLE_SCENE }),
       }),
       { env, timing: createGeminiTimingProvider(env, redactor, leakyGemini), now: () => 5000 },
@@ -351,6 +396,70 @@ describe('align-and-edit validation, Gemini parsing, rules vs LLM fallback and r
     expect(res.status).toBe(502);
     const text = await res.text();
     expect(text).not.toContain(env.geminiApiKey);
+    expect(text).not.toContain(env.geminiApiKey.slice(0, 12));
+  });
+
+  it('rejects HTTP 200 timing responses with stream failure, invalid JSON, or missing steps, and tags loopback provider synthetic-gemini', async () => {
+    const env = baseEnv();
+    const token = signSessionToken(
+      { v: 1, sessionId: 's1', channel: 'c1', userUid: 100001, purpose: 'point-speak', issuedAt: 1000, expiresAt: 9_000_000_000 },
+      env.sessionSigningSecret,
+    );
+    const redactor = createRedactor([env.geminiApiKey]);
+
+    const streamFailFetch = (async () => ({
+      ok: true,
+      status: 200,
+      text: async () => { throw new Error('unexpected EOF'); },
+    } as unknown as Response)) as typeof fetch;
+    const streamRes = await runAlignAndEdit(
+      new Request('http://localhost/api/align-and-edit', {
+        method: 'POST',
+        headers: ORIGIN_HEADER,
+        body: JSON.stringify({ sessionToken: token, turnId: 't-eof', revision: 0, configVersion: 'v1', audio: makeAudio(32_000), pointer: [], scene: SAMPLE_SCENE }),
+      }),
+      { env, timing: createGeminiTimingProvider(env, redactor, streamFailFetch), now: () => 5000 },
+    );
+    expect(streamRes.status).toBe(502);
+    expect(((await streamRes.json()) as { code: string }).code).toBe('TIMING_STREAM_ERROR');
+
+    const invalidJsonFetch = (async () => new Response('not-json', { status: 200 })) as typeof fetch;
+    const invalidJsonRes = await runAlignAndEdit(
+      new Request('http://localhost/api/align-and-edit', {
+        method: 'POST',
+        headers: ORIGIN_HEADER,
+        body: JSON.stringify({ sessionToken: token, turnId: 't-badjson', revision: 0, configVersion: 'v1', audio: makeAudio(32_000), pointer: [], scene: SAMPLE_SCENE }),
+      }),
+      { env, timing: createGeminiTimingProvider(env, redactor, invalidJsonFetch), now: () => 5000 },
+    );
+    expect(invalidJsonRes.status).toBe(502);
+    expect(((await invalidJsonRes.json()) as { code: string }).code).toBe('TIMING_INVALID_RESPONSE');
+
+    const noStepsFetch = (async () => new Response(JSON.stringify({ ok: true }), { status: 200 })) as typeof fetch;
+    const noStepsRes = await runAlignAndEdit(
+      new Request('http://localhost/api/align-and-edit', {
+        method: 'POST',
+        headers: ORIGIN_HEADER,
+        body: JSON.stringify({ sessionToken: token, turnId: 't-nosteps', revision: 0, configVersion: 'v1', audio: makeAudio(32_000), pointer: [], scene: SAMPLE_SCENE }),
+      }),
+      { env, timing: createGeminiTimingProvider(env, redactor, noStepsFetch), now: () => 5000 },
+    );
+    expect(noStepsRes.status).toBe(502);
+    expect(((await noStepsRes.json()) as { code: string }).code).toBe('TIMING_INVALID_RESPONSE');
+
+    const synthEnv = baseEnv({ geminiApiBaseUrl: 'http://127.0.0.1:3199/__e2e/gemini/v1beta' });
+    const synthFetch = (async () =>
+      new Response(JSON.stringify({ steps: [{ content: [{ text: '这个改成红色', annotations: utf8WordInfo('这个改成红色', [{ char: '这', startSec: '0.200s', endSec: '0.300s' }]) }] }] }), { status: 200 })) as typeof fetch;
+    const synthRes = await runAlignAndEdit(
+      new Request('http://localhost/api/align-and-edit', {
+        method: 'POST',
+        headers: ORIGIN_HEADER,
+        body: JSON.stringify({ sessionToken: token, turnId: 't-synth', revision: 0, configVersion: 'v1', audio: makeAudio(32_000), pointer: [{ seq: 1, timeMs: 1100, sceneVersion: 0, elementId: 'btn-buy', point: { x: 80, y: 360 }, kind: 'enter' }], scene: SAMPLE_SCENE }),
+      }),
+      { env: synthEnv, timing: createGeminiTimingProvider(synthEnv, redactor, synthFetch), now: () => 5000 },
+    );
+    expect(synthRes.status).toBe(200);
+    expect(((await synthRes.json()) as { provider: { timingProvider: string } }).provider.timingProvider).toBe('synthetic-gemini');
   });
 
   it('preserves UTF-8 byte spans across multi-part steps and leading whitespace', async () => {
@@ -401,6 +510,7 @@ describe('align-and-edit validation, Gemini parsing, rules vs LLM fallback and r
     const res = await runAlignAndEdit(
       new Request('http://localhost/api/align-and-edit', {
         method: 'POST',
+        headers: ORIGIN_HEADER,
         body: JSON.stringify({ sessionToken: token, turnId: 't-multi', revision: 0, configVersion: 'v1', audio: makeAudio(32_000), pointer, scene: SAMPLE_SCENE }),
       }),
       { env, timing: createGeminiTimingProvider(env, redactor, fakeGemini), now: () => 5000 },
@@ -452,6 +562,7 @@ describe('align-and-edit validation, Gemini parsing, rules vs LLM fallback and r
       const res = await runAlignAndEdit(
         new Request('http://localhost/api/align-and-edit', {
           method: 'POST',
+          headers: ORIGIN_HEADER,
           body: JSON.stringify({ sessionToken: token, turnId: 't-rule-only', revision: 0, configVersion: 'v1', audio: makeAudio(32_000), pointer, scene: SAMPLE_SCENE }),
         }),
         {

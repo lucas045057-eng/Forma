@@ -112,11 +112,13 @@ const readBody = req =>
     req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
   });
 
+let ready = false;
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || '/', `http://127.0.0.1:${port}`);
   if (url.pathname === '/health') {
+    res.statusCode = ready ? 200 : 503;
     res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ ok: true, mode: syntheticE2e ? 'synthetic-e2e' : 'local-prod' }));
+    res.end(JSON.stringify({ ok: ready, mode: syntheticE2e ? 'synthetic-e2e' : 'local-prod' }));
     return;
   }
 
@@ -185,9 +187,30 @@ if (syntheticE2e) {
   process.env.AGORA_APP_ID = '00000000000000000000000000000000';
   process.env.AGORA_APP_CERTIFICATE = '11111111111111111111111111111111';
   process.env.SESSION_SIGNING_SECRET = 'synthetic-e2e-signing-secret-only';
+  process.env.TIMING_PROVIDER = 'gemini';
+  process.env.TIMING_MODEL = 'gemini-3.5-transcribe';
   process.env.GEMINI_API_KEY = 'synthetic-e2e-gemini-key';
   process.env.GEMINI_API_BASE_URL = `http://127.0.0.1:${actualPort}/__e2e/gemini/v1beta`;
-  delete process.env.APP_ORIGIN;
+  process.env.INTENT_PROVIDER = 'rule-only';
+  for (const key of [
+    'INTENT_API_BASE_URL',
+    'INTENT_API_KEY',
+    'INTENT_MODEL',
+    'CODING_AGENT_BASE_URL',
+    'CODING_AGENT_API_KEY',
+    'CODING_AGENT_MODEL',
+    'VOICE_COPILOT_VENDOR',
+    'VOICE_COPILOT_MLLM_API_KEY',
+    'AGORA_CUSTOMER_ID',
+    'AGORA_CUSTOMER_SECRET',
+    'AGORA_REST_BASE_URL',
+  ]) {
+    delete process.env[key];
+  }
+  process.env.APP_ORIGIN = `http://127.0.0.1:${actualPort},http://localhost:${actualPort}`;
+} else if (!process.env.APP_ORIGIN?.trim()) {
+  process.env.APP_ORIGIN = `http://127.0.0.1:${actualPort},http://localhost:${actualPort}`;
 }
+ready = true;
 
 console.log(`[point-speak dev-server] http://127.0.0.1:${actualPort}/ (${syntheticE2e ? 'synthetic-e2e' : 'local-prod'})`);

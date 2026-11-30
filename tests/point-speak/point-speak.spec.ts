@@ -126,6 +126,8 @@ test.describe('边说边指 production build E2E (synthetic)', () => {
     expect(jsonText).not.toMatch(/\b007[A-Za-z0-9+/=]{40,}/);
     const parsed = JSON.parse(jsonText);
     expect(parsed.schema).toBe('point-speak-trace/v1');
+    expect(parsed.mode).toBe('synthetic');
+    expect(parsed.alignment.provider.timingProvider).toBe('synthetic-gemini');
     expect(parsed.pointer.some((s: { elementId: string | null; point: unknown }) => s.elementId !== null && s.point !== null)).toBe(true);
 
     await page.getByRole('button', { name: '停止' }).click();
@@ -252,9 +254,26 @@ test.describe('边说边指 production build E2E (synthetic)', () => {
     expect(sessions[0].channel).not.toBe(sessions[1].channel);
     expect(sessions[0].sessionToken).not.toBe(sessions[1].sessionToken);
 
-    const tampered = sessions[0].sessionToken.slice(0, -1) + (sessions[0].sessionToken.endsWith('a') ? 'b' : 'a');
-    const badLeave = await request.post('/api/copilot/leave', { data: { sessionToken: tampered } });
+    const tamperSessionToken = (token: string): string => {
+      const parts = token.split('.');
+      const sigBytes = Buffer.from(parts[2], 'base64url');
+      sigBytes[0] ^= 0x01;
+      parts[2] = sigBytes.toString('base64url');
+      return parts.join('.');
+    };
+
+    const tampered = tamperSessionToken(sessions[0].sessionToken);
+    const badLeave = await request.post('/api/copilot/leave', {
+      headers: { origin: 'http://127.0.0.1:3199' },
+      data: { sessionToken: tampered },
+    });
     expect(badLeave.status()).toBe(401);
+
+    const crossOrigin = await request.post('/api/copilot/sessions', {
+      headers: { origin: 'https://evil.example.com' },
+      data: {},
+    });
+    expect(crossOrigin.status()).toBe(403);
 
     // Stopping visitor 1 leaves visitor 2 live
     await p1.getByRole('button', { name: '停止' }).click();

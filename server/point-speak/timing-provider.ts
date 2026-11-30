@@ -8,6 +8,15 @@ import type { Redactor } from './redact.ts';
 
 const DEFAULT_GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
+function isLoopbackApiBase(apiBase: string): boolean {
+  try {
+    const host = new URL(apiBase).hostname.toLowerCase();
+    return host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]';
+  } catch {
+    return false;
+  }
+}
+
 export interface TimingResult {
   rawTranscript: string;
   normalizedTranscript: string;
@@ -135,18 +144,31 @@ export function createGeminiTimingProvider(
     }
 
     const requestMs = Math.round(performance.now() - t0);
-    const rawText = await res.text().catch(() => '');
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => undefined);
+      throw new ServerHttpError(502, 'TIMING_UPSTREAM_ERROR', `词时间转写失败（HTTP ${res.status}）`);
+    }
+
+    let rawText: string;
+    try {
+      rawText = await res.text();
+    } catch {
+      if (signal.aborted) throw new ServerHttpError(499, 'ABORTED', '请求已取消');
+      if (timeout.aborted) throw new ServerHttpError(504, 'TIMING_TIMEOUT', '读取词时间转写响应超时');
+      throw new ServerHttpError(502, 'TIMING_STREAM_ERROR', '读取词时间转写响应中断');
+    }
+
     let json: unknown = null;
     try {
-      json = rawText ? JSON.parse(rawText) : null;
+      json = rawText.trim() ? JSON.parse(rawText) : null;
     } catch {
       json = null;
     }
-    if (!res.ok) {
-      const snippet = redactor.redactString(rawText.slice(0, 240));
-      throw new ServerHttpError(502, 'TIMING_UPSTREAM_ERROR', `词时间转写失败（HTTP ${res.status}）：${snippet}`);
+    if (!json || typeof json !== 'object' || !Array.isArray((json as { steps?: unknown }).steps)) {
+      throw new ServerHttpError(502, 'TIMING_INVALID_RESPONSE', '词时间转写返回了无效的响应格式');
     }
 
+    const providerName = isLoopbackApiBase(apiBase) ? 'synthetic-gemini' : 'gemini';
     const parsed = parseGeminiInteractionsPayload(json);
     const quantumMs = inferQuantumMs(parsed.words, 100);
     // Keep repeated deictic words intact; only normalize outer whitespace and adjust UTF-8 byte spans accordingly.
@@ -166,7 +188,7 @@ export function createGeminiTimingProvider(
     });
     const redactedEvents = [
       redactor.redactDeep({
-        provider: 'gemini',
+        provider: providerName,
         model,
         status: res.status,
         requestMs,
@@ -179,7 +201,7 @@ export function createGeminiTimingProvider(
       rawTranscript: parsed.rawTranscript,
       normalizedTranscript,
       words: shiftedWords,
-      provider: 'gemini',
+      provider: providerName,
       model,
       quantumMs,
       requestMs,

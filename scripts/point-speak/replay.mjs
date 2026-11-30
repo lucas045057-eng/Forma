@@ -66,7 +66,7 @@ const summarizePlan = plan => {
 };
 
 const csvRows = [
-  'caseId,mode,configVersion,transcript,intentBeforeTest,instantStatus,instantSummary,boundedStatus,boundedSummary,differs',
+  'caseId,mode,sourceMode,configVersion,transcript,intentBeforeTest,instantStatus,instantSummary,boundedStatus,boundedSummary,differs',
 ];
 const csvCell = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
 
@@ -80,7 +80,7 @@ for (const file of files) {
     process.exit(1);
   }
   const caseId = trace.caseId ?? trace.turnId ?? path.basename(file, '.json');
-  const mode = trace.mode ?? 'unknown';
+  const sourceMode = trace.mode ?? 'unknown';
   const scene = trace.scene;
   const pointer = trace.pointer ?? [];
   const mentions = trace.alignment?.mentions ?? [];
@@ -97,12 +97,12 @@ for (const file of files) {
   const sumB = summarizePlan(planB);
   const differs = sumA !== sumB || planA.status !== planB.status;
 
-  console.log(`[${mode}] ${caseId} 「${transcript}」`);
+  console.log(`[replay <- ${sourceMode}] ${caseId} 「${transcript}」`);
   console.log(`  A (instant)         : ${sumA}`);
   console.log(`  B (bounded-lookback): ${sumB}${differs ? '  <-- DIFF' : ''}`);
 
   csvRows.push(
-    [caseId, mode, baseConfig.configVersion, transcript, trace.intentBeforeTest ?? '', planA.status, sumA, planB.status, sumB, differs]
+    [caseId, 'replay', sourceMode, baseConfig.configVersion, transcript, trace.intentBeforeTest ?? '', planA.status, sumA, planB.status, sumB, differs]
       .map(csvCell)
       .join(','),
   );

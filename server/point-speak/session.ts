@@ -48,14 +48,10 @@ export function verifySessionToken(
   }
   const encodedPayload = rest.slice(0, dot);
   const providedSigB64 = rest.slice(dot + 1);
-  let providedSig: Buffer;
-  try {
-    providedSig = Buffer.from(providedSigB64, 'base64url');
-  } catch {
-    return { ok: false, code: 'SESSION_INVALID', message: '会话签名无效' };
-  }
-  const expectedSig = hmacDigest(`${SESSION_TOKEN_PREFIX}${encodedPayload}`, secret);
-  if (providedSig.length !== expectedSig.length || !crypto.timingSafeEqual(providedSig, expectedSig)) {
+  const expectedSigB64 = hmacDigest(`${SESSION_TOKEN_PREFIX}${encodedPayload}`, secret).toString('base64url');
+  const providedBuf = Buffer.from(providedSigB64, 'utf8');
+  const expectedBuf = Buffer.from(expectedSigB64, 'utf8');
+  if (providedBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(providedBuf, expectedBuf)) {
     return { ok: false, code: 'SESSION_INVALID', message: '会话签名校验失败' };
   }
 

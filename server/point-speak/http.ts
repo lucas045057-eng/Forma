@@ -39,7 +39,9 @@ function parseOriginList(appOrigin: string): string[] {
 
 /** Verifies Origin (or Referer origin) against APP_ORIGIN when APP_ORIGIN is configured. */
 export function checkOrigin(req: Request, appOrigin: string): void {
-  if (!appOrigin.trim()) return;
+  if (!appOrigin.trim()) {
+    throw new ServerHttpError(503, 'NOT_CONFIGURED', '服务端缺少配置：APP_ORIGIN');
+  }
   const allowed = parseOriginList(appOrigin);
   if (allowed.length === 0) {
     throw new ServerHttpError(503, 'NOT_CONFIGURED', 'APP_ORIGIN 配置无效，必须包含协议和域名');
