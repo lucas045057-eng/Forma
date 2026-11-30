@@ -1,0 +1,21 @@
+{
+  "candidate": "gemini/gemini-3.8-flash",
+  "case": "two-colors",
+  "attempts": [
+    {
+      "status": 429,
+      "ms": 724
+    },
+    {
+      "status": 429,
+      "ms": 268
+    },
+    {
+      "status": 429,
+      "ms": 206
+    }
+  ],
+  "totalMs": 5711,
+  "output": "",
+  "error": "{\n  \"error\": {\n    \"code\": 429,\n    \"message\": \"You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \\n* Quota exceede…"
+}

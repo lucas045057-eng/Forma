@@ -1,0 +1,219 @@
+{
+  "runId": "2026-11-30T12-57-52-596Z",
+  "probedAt": "2026-11-30T12:57:52.597Z",
+  "mode": "synthetic",
+  "envSource": "..\\..\\apps\\server\\.env",
+  "geminiKeyFrom": "VOICE_COPILOT_MLLM_API_KEY",
+  "checks": [
+    {
+      "name": "env",
+      "status": "PASS",
+      "summary": "all required names present (source ..\\..\\apps\\server\\.env)",
+      "missing": []
+    },
+    {
+      "name": "intent.gemini/gemini-3.8-flash.two-colors",
+      "status": "FAIL",
+      "summary": "3 attempt(s) [429:724ms, 429:268ms, 429:206ms], total 5711 ms incl. backoff; {\n  \"error\": {\n    \"code\": 429,\n    \"message\": \"You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/do…",
+      "attempts": [
+        {
+          "status": 429,
+          "ms": 724
+        },
+        {
+          "status": 429,
+          "ms": 268
+        },
+        {
+          "status": 429,
+          "ms": 206
+        }
+      ],
+      "totalMs": 5711,
+      "output": ""
+    },
+    {
+      "name": "intent.gemini/gemini-3.8-flash.move",
+      "status": "FAIL",
+      "summary": "3 attempt(s) [429:175ms, 429:568ms, 429:199ms], total 5454 ms incl. backoff; {\n  \"error\": {\n    \"code\": 429,\n    \"message\": \"You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/do…",
+      "attempts": [
+        {
+          "status": 429,
+          "ms": 175
+        },
+        {
+          "status": 429,
+          "ms": 568
+        },
+        {
+          "status": 429,
+          "ms": 199
+        }
+      ],
+      "totalMs": 5454,
+      "output": ""
+    },
+    {
+      "name": "intent.gemini/gemini-3.5-flash.two-colors",
+      "status": "FAIL",
+      "summary": "3 attempt(s) [0:30015ms, 0:30005ms, 429:608ms], total 65144 ms incl. backoff; {\n  \"error\": {\n    \"code\": 429,\n    \"message\": \"You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/do…",
+      "attempts": [
+        {
+          "status": 0,
+          "ms": 30015,
+          "error": "timeout after 30000 ms"
+        },
+        {
+          "status": 0,
+          "ms": 30005,
+          "error": "timeout after 30000 ms"
+        },
+        {
+          "status": 429,
+          "ms": 608
+        }
+      ],
+      "totalMs": 65144,
+      "output": ""
+    },
+    {
+      "name": "intent.gemini/gemini-3.5-flash.move",
+      "status": "FAIL",
+      "summary": "3 attempt(s) [429:194ms, 429:177ms, 429:226ms], total 5113 ms incl. backoff; {\n  \"error\": {\n    \"code\": 429,\n    \"message\": \"You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/do…",
+      "attempts": [
+        {
+          "status": 429,
+          "ms": 194
+        },
+        {
+          "status": 429,
+          "ms": 177
+        },
+        {
+          "status": 429,
+          "ms": 226
+        }
+      ],
+      "totalMs": 5113,
+      "output": ""
+    },
+    {
+      "name": "intent.gemini/gemini-3.1-flash-lite.two-colors",
+      "status": "PASS",
+      "summary": "1 attempt(s) [200:2555ms], total 2555 ms incl. backoff; {\n  \"operations\": [\n    {\n      \"kind\": \"set_background\",\n      \"targetMentionId\": \"m1\",\n      \"color\": \"red\"\n    },\n    {\n      \"kind\": \"set_background\",\n      \"targetMentionId\": \"m2\",\n      \"color\":…",
+      "attempts": [
+        {
+          "status": 200,
+          "ms": 2555
+        }
+      ],
+      "totalMs": 2555,
+      "output": {
+        "operations": [
+          {
+            "kind": "set_background",
+            "targetMentionId": "m1",
+            "color": "red"
+          },
+          {
+            "kind": "set_background",
+            "targetMentionId": "m2",
+            "color": "blue"
+          }
+        ]
+      }
+    },
+    {
+      "name": "intent.gemini/gemini-3.1-flash-lite.move",
+      "status": "PASS",
+      "summary": "1 attempt(s) [200:1669ms], total 1669 ms incl. backoff; {\"operations\":[{\"kind\":\"move_to\",\"targetMentionId\":\"m1\",\"destinationMentionId\":\"m2\"}]}",
+      "attempts": [
+        {
+          "status": 200,
+          "ms": 1669
+        }
+      ],
+      "totalMs": 1669,
+      "output": {
+        "operations": [
+          {
+            "kind": "move_to",
+            "targetMentionId": "m1",
+            "destinationMentionId": "m2"
+          }
+        ]
+      }
+    },
+    {
+      "name": "intent.openai-compatible.config",
+      "status": "INFO",
+      "summary": "endpoint https://xfastapi.ai/v1 via CODING_AGENT_* (CODING_AGENT_BASE_URL, CODING_AGENT_API_KEY, CODING_AGENT_MODEL), model gpt-6.1-sol",
+      "endpoint": "https://xfastapi.ai/v1",
+      "variableFamily": "CODING_AGENT_*",
+      "variables": [
+        "CODING_AGENT_BASE_URL",
+        "CODING_AGENT_API_KEY",
+        "CODING_AGENT_MODEL"
+      ],
+      "model": "gpt-6.1-sol"
+    },
+    {
+      "name": "intent.openai-compatible/gpt-6.1-sol.two-colors",
+      "status": "PASS",
+      "summary": "1 attempt(s) [200:4347ms], total 4347 ms incl. backoff; {\"operations\":[{\"kind\":\"set_background\",\"targetMentionId\":\"m1\",\"color\":\"red\"},{\"kind\":\"set_background\",\"targetMentionId\":\"m2\",\"color\":\"blue\"}]}",
+      "attempts": [
+        {
+          "status": 200,
+          "ms": 4347
+        }
+      ],
+      "totalMs": 4347,
+      "output": {
+        "operations": [
+          {
+            "kind": "set_background",
+            "targetMentionId": "m1",
+            "color": "red"
+          },
+          {
+            "kind": "set_background",
+            "targetMentionId": "m2",
+            "color": "blue"
+          }
+        ]
+      }
+    },
+    {
+      "name": "intent.openai-compatible/gpt-6.1-sol.move",
+      "status": "PASS",
+      "summary": "1 attempt(s) [200:2025ms], total 2025 ms incl. backoff; {\"operations\":[{\"kind\":\"move_to\",\"targetMentionId\":\"m1\",\"destinationMentionId\":\"m2\"}]}",
+      "attempts": [
+        {
+          "status": 200,
+          "ms": 2025
+        }
+      ],
+      "totalMs": 2025,
+      "output": {
+        "operations": [
+          {
+            "kind": "move_to",
+            "targetMentionId": "m1",
+            "destinationMentionId": "m2"
+          }
+        ]
+      }
+    }
+  ],
+  "only": "intent",
+  "intentEndpoint": {
+    "endpoint": "https://xfastapi.ai/v1",
+    "variableFamily": "CODING_AGENT_*",
+    "variables": [
+      "CODING_AGENT_BASE_URL",
+      "CODING_AGENT_API_KEY",
+      "CODING_AGENT_MODEL"
+    ],
+    "model": "gpt-6.1-sol"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "candidate": "openai-compatible/gpt-6.1-sol",
+  "endpoint": "https://xfastapi.ai/v1",
+  "variableFamily": "CODING_AGENT_*",
+  "case": "move",
+  "attempts": [
+    {
+      "status": 200,
+      "ms": 2025
+    }
+  ],
+  "totalMs": 2025,
+  "output": "{\"operations\":[{\"kind\":\"move_to\",\"targetMentionId\":\"m1\",\"destinationMentionId\":\"m2\"}]}",
+  "error": null
+}

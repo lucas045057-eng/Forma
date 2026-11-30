@@ -41,12 +41,18 @@ const env = loadEnv();
 
 // ---------- redaction: applied to every string before it is truncated, printed or written ----------
 const secrets = new Set();
-const addSecret = v => { if (typeof v === 'string' && v.length >= 8) secrets.add(v); };
+// Every non-empty sensitive value is masked, together with its JSON-escaped form (an endpoint may echo it inside JSON text).
+const addSecret = v => {
+  if (typeof v !== 'string' || !v.trim()) return;
+  secrets.add(v);
+  const escaped = JSON.stringify(v).slice(1, -1);
+  if (escaped !== v) secrets.add(escaped);
+};
 for (const k of Object.keys(env)) if (/(SECRET|CERTIFICATE|KEY|CUSTOMER_ID|TOKEN)/.test(k)) addSecret(env[k]);
 const agoraBasic = env.AGORA_CUSTOMER_ID && env.AGORA_CUSTOMER_SECRET ? Buffer.from(`${env.AGORA_CUSTOMER_ID}:${env.AGORA_CUSTOMER_SECRET}`).toString('base64') : '';
 addSecret(agoraBasic);
-function redact(value) {
-  let text = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+const SENSITIVE_FIELD = /^(token|api_key|apikey|authorization|x-goog-api-key|secret|password|customer_secret)$/i;
+function redactString(text) {
   // Longest first so a secret that contains another is removed whole.
   for (const s of [...secrets].sort((a, b) => b.length - a.length)) text = text.split(s).join('[REDACTED]');
   return text
@@ -56,7 +62,16 @@ function redact(value) {
     .replace(/\b(AIza[0-9A-Za-z_-]{20,}|AQ\.[0-9A-Za-z_-]{20,}|sk-[0-9A-Za-z_-]{20,})/g, '[KEY_REDACTED]')
     .replace(/([?&]key=)[^&\s"]+/g, '$1[REDACTED]');
 }
-const redactDeep = value => JSON.parse(redact(JSON.stringify(value ?? null)));
+// Walks the structure and redacts string values (and masks sensitive field names) before anything is serialized.
+function redactDeep(value) {
+  if (typeof value === 'string') return redactString(value);
+  if (Array.isArray(value)) return value.map(redactDeep);
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, SENSITIVE_FIELD.test(k) ? '[REDACTED]' : redactDeep(v)]));
+  return value ?? null;
+}
+function redact(value) {
+  return typeof value === 'string' ? redactString(value) : JSON.stringify(redactDeep(value), null, 2);
+}
 const clip = (s, n) => { const r = redact(String(s ?? '')); return r.length > n ? r.slice(0, n) + '…' : r; };
 
 const report = { runId, probedAt: new Date().toISOString(), mode: 'synthetic', envSource: env.__source ?? null, geminiKeyFrom: env.__geminiKeyFrom ?? 'GEMINI_API_KEY', checks: [] };
@@ -191,14 +206,23 @@ async function probeAgora() {
   const again = await timedFetch(`${base}/agents/${encodeURIComponent(agentId)}/leave`, { method: 'POST', headers, body: '{}' }, 15_000);
   // Archive both bodies: the repeated-leave response is the only evidence for how "already stopped" looks.
   save('agora-leave.redacted.json', { first: { status: leave.status, ms: leave.ms, body: leave.json ?? clip(leave.text, 400) }, repeated: { status: again.status, ms: again.ms, body: again.json ?? clip(again.text, 400) } });
-  record('agora.leave', leave.status >= 200 && leave.status < 300 ? 'PASS' : 'FAIL', {
-    summary: `leave → HTTP ${leave.status}; repeated leave → HTTP ${again.status} ${clip(again.text, 200)}`,
+  // First leave must succeed; the repeat must look "already stopped" (2xx, 404, or 400 ErrConflict), never 401/5xx/network.
+  const repeatEnded = (again.status >= 200 && again.status < 300) || again.status === 404 || (again.status === 400 && again.json?.detail === 'ErrConflict');
+  record('agora.leave', leave.status >= 200 && leave.status < 300 && repeatEnded ? 'PASS' : 'FAIL', {
+    summary: `leave → HTTP ${leave.status}; repeated leave → HTTP ${again.status} ${clip(again.text, 200)}; repeat classified as ${repeatEnded ? 'already-ended' : 'FAILURE'}`,
     httpStatus: leave.status, repeatStatus: again.status, repeatBody: again.json ?? clip(again.text, 400),
   });
 }
 
 // ---------- 3. synthetic test audio with known placement ----------
 const PHRASES = ['这个改成红色', '这个改成蓝色', '把这个挪到这里'];
+// What each phrase must yield: its first character and every deictic mention as consecutive characters, in order.
+const PHRASE_EXPECT = [
+  { first: '这', mentions: [['这', '个']] },
+  { first: '这', mentions: [['这', '个']] },
+  { first: '把', mentions: [['这', '个'], ['这', '里']] },
+];
+const bare = s => String(s ?? '').replace(/[\s。，、！？,.!?]+$/u, '');
 async function tts(text) {
   const model = option('--tts-model') ?? 'gemini-3.8-flash-tts';
   const r = await withRetry(() => timedFetch(`${GEMINI}/models/${model}:generateContent`, {
@@ -250,7 +274,9 @@ async function transcribe(wavBuf, label) {
   }
   // start_index/end_index observed as UTF-8 BYTE offsets; every word must carry them and decode to its own text.
   const bytes = Buffer.from(text, 'utf8');
-  const indexIsUtf8 = words.length > 0 && words.every(w => Number.isInteger(w.startIndex) && Number.isInteger(w.endIndex) && bytes.subarray(w.startIndex, w.endIndex).toString('utf8') === w.text);
+  const indexIsUtf8 = words.length > 0 && words.every(w => Number.isInteger(w.startIndex) && Number.isInteger(w.endIndex)
+    && w.startIndex >= 0 && w.startIndex <= w.endIndex && w.endIndex <= bytes.length
+    && bytes.subarray(w.startIndex, w.endIndex).toString('utf8') === w.text);
   const offsetsParsed = words.length > 0 && words.every(w => w.startMs != null && w.endMs != null && w.endMs >= w.startMs);
   const monotonic = words.every((w, i) => i === 0 || w.startMs >= words[i - 1].startMs);
   return { ...r, text, words, model, indexIsUtf8, offsetsParsed, monotonic };
@@ -272,13 +298,24 @@ async function probeTiming() {
       byRate[tag] = t;
       // Reference: the phrase's first voiced sample vs the first returned word inside that phrase's window
       // (synthetic placement, not a human annotation). The compared word is recorded because a phrase may not start with 「这」.
-      const onsets = clipData.placements.map(p => {
-        const w = t.words.find(x => x.startMs != null && x.startMs >= p.voicedStartMs - 200 && x.startMs < p.voicedEndMs);
-        return { phrase: p.phrase, firstWord: w?.text ?? null, referenceMs: p.voicedStartMs, returnedMs: w?.startMs ?? null, diffMs: w ? w.startMs - p.voicedStartMs : null };
+      const onsets = clipData.placements.map((p, pi) => {
+        const inWindow = t.words.filter(x => x.startMs != null && x.startMs >= p.voicedStartMs - 200 && x.startMs < p.voicedEndMs + 200);
+        const w = inWindow[0];
+        const expect = PHRASE_EXPECT[pi];
+        // Mentions must appear as consecutive characters, in order, each after the previous one.
+        let from = 0;
+        const mentions = expect.mentions.map(chars => {
+          for (let k = from; k + chars.length <= inWindow.length; k++) {
+            if (chars.every((ch, j) => bare(inWindow[k + j].text) === ch)) { from = k + chars.length; return { text: chars.join(''), startMs: inWindow[k].startMs }; }
+          }
+          return { text: chars.join(''), startMs: null };
+        });
+        const firstOk = bare(w?.text) === expect.first;
+        return { phrase: p.phrase, firstWord: w?.text ?? null, firstWordExpected: expect.first, firstOk, mentions, referenceMs: p.voicedStartMs, returnedMs: w?.startMs ?? null, diffMs: w ? w.startMs - p.voicedStartMs : null };
       });
-      const ok = t.status === 200 && t.indexIsUtf8 && t.offsetsParsed && t.monotonic && onsets.every(o => o.returnedMs != null);
+      const ok = t.status === 200 && t.indexIsUtf8 && t.offsetsParsed && t.monotonic && onsets.every(o => o.firstOk && o.mentions.every(m => m.startMs != null));
       record(`timing.${label}(${rate}Hz)`, ok ? 'PASS' : 'FAIL', {
-        summary: `HTTP ${t.status}, ${latency(t)}; text「${t.text.trim()}」; ${t.words.length} words; index ${t.indexIsUtf8 ? 'UTF-8 bytes' : 'NOT verified'}; offsets ${t.offsetsParsed ? 'parsed' : 'NOT parsed'}; observed quantum ${quantum(t.words)} ms; phrase-onset diffs ${JSON.stringify(onsets.map(o => o.diffMs))} ms`,
+        summary: `HTTP ${t.status}, ${latency(t)}; text「${t.text.trim()}」; ${t.words.length} words; index ${t.indexIsUtf8 ? 'UTF-8 bytes' : 'NOT verified'}; offsets ${t.offsetsParsed ? 'parsed' : 'NOT parsed'}; observed quantum ${quantum(t.words)} ms; phrase-onset diffs ${JSON.stringify(onsets.map(o => o.diffMs))} ms; mentions ${onsets.flatMap(o => o.mentions.map(m => `${m.text}@${m.startMs}`)).join(' ')}`,
         mode: 'synthetic', httpStatus: t.status, attempts: t.attempts, totalMs: t.totalMs, transcript: t.text, words: t.words,
         indexIsUtf8: t.indexIsUtf8, offsetsParsed: t.offsetsParsed, monotonic: t.monotonic, observedQuantumMs: quantum(t.words), phraseOnsets: onsets,
       });
@@ -319,7 +356,7 @@ async function runIntentCandidate(label, call) {
     const r = await withRetry(() => call(`${c.prompt}${INTENT_RULES}`));
     const out = r.output ?? '';
     const { parsed, ok } = checkIntent(out, c.expect);
-    save(`intent-${label.replace(/[^\w.-]+/g, '_')}-${c.id}.redacted.json`, { candidate: label, case: c.id, attempts: r.attempts, totalMs: r.totalMs, output: out, error: out ? undefined : clip(r.text, 300) });
+    save(`intent-${label.replace(/[^\w.-]+/g, '_')}-${c.id}.redacted.json`, { candidate: label, ...(label.startsWith('openai-compatible/') && report.intentEndpoint ? { endpoint: report.intentEndpoint.endpoint, variableFamily: report.intentEndpoint.variableFamily } : {}), case: c.id, attempts: r.attempts, totalMs: r.totalMs, output: out, error: out ? undefined : clip(r.text, 300) });
     record(`intent.${label}.${c.id}`, ok ? 'PASS' : 'FAIL', { summary: `${latency(r)}; ${clip(out || r.text, 200)}`, attempts: r.attempts, totalMs: r.totalMs, output: parsed ?? clip(out, 400) });
   }
 }
@@ -327,7 +364,12 @@ async function probeIntent() {
   const schema = { type: 'OBJECT', properties: { operations: { type: 'ARRAY', items: { type: 'OBJECT', properties: {
     kind: { type: 'STRING', enum: ['set_background', 'move_to'] }, targetMentionId: { type: 'STRING' }, color: { type: 'STRING' }, destinationMentionId: { type: 'STRING' } }, required: ['kind', 'targetMentionId'] } } }, required: ['operations'] };
   const provider = env.INTENT_PROVIDER || '';
-  const geminiModels = [...new Set([provider === 'gemini' ? env.INTENT_MODEL : null, 'gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3.1-flash-lite'].filter(Boolean))];
+  // With an explicit provider only that path is probed (its missing config is a FAIL); --compare-intent or no provider runs all candidates.
+  const compare = flag('--compare-intent') || !provider;
+  if (provider === 'gemini' && (!env.GEMINI_API_KEY || !env.INTENT_MODEL)) record('intent.gemini', 'FAIL', { summary: `INTENT_PROVIDER=gemini but missing ${['GEMINI_API_KEY', 'INTENT_MODEL'].filter(k => !env[k]).join(', ')}` });
+  const geminiModels = provider === 'gemini' && !compare
+    ? [env.INTENT_MODEL].filter(Boolean)
+    : compare ? [...new Set([provider === 'gemini' ? env.INTENT_MODEL : null, 'gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3.1-flash-lite'].filter(Boolean))] : [];
   if (env.GEMINI_API_KEY) for (const model of geminiModels) {
     await runIntentCandidate(`gemini/${model}`, async text => {
       const r = await timedFetch(`${GEMINI}/models/${model}:generateContent`, { method: 'POST', headers: { 'x-goog-api-key': env.GEMINI_API_KEY, 'Content-Type': 'application/json' },
@@ -336,12 +378,19 @@ async function probeIntent() {
     });
   }
   // OpenAI-compatible candidate: §11.2 INTENT_* when INTENT_PROVIDER=openai-compatible, otherwise Forma's existing CODING_AGENT_*.
+  if (provider === 'gemini' && !compare) return;
   const compat = provider === 'openai-compatible'
-    ? { base: env.INTENT_API_BASE_URL, key: env.INTENT_API_KEY, model: env.INTENT_MODEL, names: ['INTENT_API_BASE_URL', 'INTENT_API_KEY', 'INTENT_MODEL'] }
-    : { base: env.CODING_AGENT_BASE_URL, key: env.CODING_AGENT_API_KEY, model: env.CODING_AGENT_MODEL, names: ['CODING_AGENT_BASE_URL', 'CODING_AGENT_API_KEY', 'CODING_AGENT_MODEL'] };
+    ? { family: 'INTENT_*', base: env.INTENT_API_BASE_URL, key: env.INTENT_API_KEY, model: env.INTENT_MODEL, names: ['INTENT_API_BASE_URL', 'INTENT_API_KEY', 'INTENT_MODEL'] }
+    : { family: 'CODING_AGENT_*', base: env.CODING_AGENT_BASE_URL, key: env.CODING_AGENT_API_KEY, model: env.CODING_AGENT_MODEL, names: ['CODING_AGENT_BASE_URL', 'CODING_AGENT_API_KEY', 'CODING_AGENT_MODEL'] };
   const absent = compat.names.filter((n, i) => ![compat.base, compat.key, compat.model][i]);
-  if (absent.length) return record('intent.openai-compatible', 'SKIP', { summary: `missing ${absent.join(', ')}` });
+  if (absent.length) return record('intent.openai-compatible', provider === 'openai-compatible' ? 'FAIL' : 'SKIP', { summary: `missing ${absent.join(', ')}` });
   addSecret(compat.key);
+  let endpoint;
+  try { const u = new URL(compat.base); endpoint = `${u.origin}${u.pathname.replace(/\/+$/, '')}`; }
+  catch { return record('intent.openai-compatible', 'FAIL', { summary: `${compat.names[0]} is not a valid URL` }); }
+  // Redacted endpoint identity (TechStack §11.2): origin + path only, plus the variable family that supplied it.
+  report.intentEndpoint = { endpoint, variableFamily: compat.family, variables: compat.names, model: compat.model };
+  record('intent.openai-compatible.config', 'INFO', { summary: `endpoint ${endpoint} via ${compat.family} (${compat.names.join(', ')}), model ${compat.model}`, ...report.intentEndpoint });
   await runIntentCandidate(`openai-compatible/${compat.model}`, async text => {
     const r = await timedFetch(`${compat.base.replace(/\/+$/, '')}/chat/completions`, { method: 'POST', headers: { Authorization: `Bearer ${compat.key}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model: compat.model, temperature: 0, response_format: { type: 'json_object' }, messages: [{ role: 'user', content: text }] }) }, 30_000);
@@ -351,9 +400,19 @@ async function probeIntent() {
 
 const only = option('--only');
 report.only = only ?? null;
-if (!only || only === 'agora') await probeAgora().catch(e => record('agora', 'FAIL', { summary: e.message }));
-if (!only || only === 'timing') await probeTiming().catch(e => record('timing', 'FAIL', { summary: e.message }));
-if (!only || only === 'intent') await probeIntent().catch(e => record('intent', 'FAIL', { summary: e.message }));
+// Argument validation: a typo must not silently skip every probe and exit 0.
+const argErrors = [];
+if (only !== undefined && !['agora', 'timing', 'intent'].includes(only)) argErrors.push(`--only must be agora|timing|intent (got ${only})`);
+const repeatArg = option('--repeat');
+if (repeatArg !== undefined && !(Number.isInteger(Number(repeatArg)) && Number(repeatArg) > 0)) argErrors.push(`--repeat must be a positive integer (got ${repeatArg})`);
+if (env.INTENT_PROVIDER && !['gemini', 'openai-compatible'].includes(env.INTENT_PROVIDER)) argErrors.push(`INTENT_PROVIDER must be gemini|openai-compatible (got ${env.INTENT_PROVIDER})`);
+if (argErrors.length) record('args', 'FAIL', { summary: argErrors.join('; ') });
+else {
+  if (!only || only === 'agora') await probeAgora().catch(e => record('agora', 'FAIL', { summary: e.message }));
+  if (!only || only === 'timing') await probeTiming().catch(e => record('timing', 'FAIL', { summary: e.message }));
+  if (!only || only === 'intent') await probeIntent().catch(e => record('intent', 'FAIL', { summary: e.message }));
+  if (!report.checks.some(c => c.name !== 'env' && (c.status === 'PASS' || c.status === 'FAIL'))) record('coverage', 'FAIL', { summary: 'no requested probe produced a PASS/FAIL result (everything skipped)' });
+}
 save('probe-report.json', report);
 const failed = report.checks.filter(c => c.status === 'FAIL').length;
 console.log(`\n${report.checks.length} checks, ${failed} failed. Redacted run: ${path.relative(root, outDir)}`);

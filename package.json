@@ -28,7 +28,8 @@
     "test:e2e:m3b": "playwright test -c playwright.m3b.config.ts",
     "test:e2e:m4": "playwright test -c playwright.m4.config.ts",
     "test:e2e:m4:real-speech": "playwright test -c playwright.m4-real-speech.config.ts",
-    "probe:point-speak": "node scripts/point-speak/probe.mjs"
+    "probe:point-speak": "node scripts/point-speak/probe.mjs",
+    "test:probe:point-speak": "node scripts/point-speak/probe-offline-check.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.0",
