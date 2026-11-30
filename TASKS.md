@@ -1,14 +1,14 @@
 # 边说边指 · TASKS
 
 > 依据：PRD 1.0 / TechStack 1.0（2026-11-30）。分支 `feat/point-speak`，基线 `4a19c714`（工作树 `.worktrees/point-speak`；主工作区 master 的未提交修复不进入本分支）。
-> 角色：Claude Opus 5.5 = Main（唯一写手）；Codex gpt-6.2-sol = Reviewer（只读，每任务 ≤5 轮）；Gemini（Antigravity）= Advisor（四类节点）。
+> 角色：Claude Opus 5.5（effort medium）= Main（唯一写手）；Codex gpt-6.2-astra（reasoningEffort ultra）= Reviewer（只读，每任务 ≤5 轮）；Gemini 4 Carbon（thought_level high，经 T3 Antigravity）= Advisor（四类节点）。
 > 状态：`[ ]` 待办 `[~]` 进行中 `[x]` 已通过并提交/推送 `[!]` 阻塞。运行状态见 `.ai-workflow/state.json`（不入库）。
 
 ## 基线记录
 
 - HEAD `4a19c714b7b7ef1cc633b7e9ed90326a4067b037`，与 TechStack 参考提交一致；新分支从干净 HEAD 创建。
 - 已有 `apps/studio/src/PointSpeak.tsx` 是旧工作台「点选 + 语音」组件，与本试用无关，不复用为入口。
-- 本机无 Vercel CLI、无 Gemini CLI；Codex CLI 可用。Advisor 经 T3 Antigravity 调用。
+- 本机无 Vercel CLI、无 Gemini CLI；Codex CLI 可用。Advisor 经 T3 Antigravity 调用。模型由用户于 2026-11-30 指定。
 
 ## 任务
 
