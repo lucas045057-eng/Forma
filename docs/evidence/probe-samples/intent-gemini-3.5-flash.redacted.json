@@ -1,0 +1,7 @@
+{
+  "model": "gemini-3.5-flash",
+  "status": 200,
+  "ms": 19222,
+  "attempts": 2,
+  "output": "{\"operations\":[{\"kind\":\"set_background\",\"targetMentionId\":\"m1\",\"color\":\"red\"},{\"kind\":\"set_background\",\"targetMentionId\":\"m2\",\"color\":\"blue\"}]}"
+}

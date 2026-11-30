@@ -14,7 +14,7 @@
 
 ## 任务
 
-### [ ] T01 M0 能力探测
+### [~] T01 M0 能力探测
 - 输入：服务端 `.env` 已有凭据（Agora 4 项、Gemini Key、OpenAI 兼容意图模型）。线上只保留一个经验证的时间 provider。
 - 文件：`scripts/point-speak/probe.mjs`、`package.json`（`probe:point-speak`）、`docs/evidence/capability-probe.md`、`docs/evidence/probe-samples/`（脱敏）。
 - 输出：Agora REST 连通与 v2 transcript 字段说明（已验证/未知分列）；选定时间 provider（首选 `gemini-3.5-transcribe` 词时间）的真实调用、单位、中文切分样例；内联 base64 WAV 单次请求（不经 Files 上传）及 `"0.100s"` 单位解析；意图模型优先实测同 Key Gemini 结构化输出，不稳定再测 OpenAI 兼容端点；已知停顿录音的偏移校验（作者真人录音缺失时标 `synthetic` 并列为待验证）。

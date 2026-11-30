@@ -1,0 +1,8 @@
+{
+  "model": "gemini-3.8-flash",
+  "status": 0,
+  "ms": 0,
+  "attempts": 3,
+  "output": "",
+  "error": "The operation was aborted due to timeout"
+}
