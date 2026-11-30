@@ -1,0 +1,17 @@
+{
+  "candidate": "gemini/gemini-3.5-flash",
+  "case": "two-colors",
+  "attempts": [
+    {
+      "status": 0,
+      "ms": 30004,
+      "error": "timeout after 30000 ms"
+    },
+    {
+      "status": 200,
+      "ms": 17624
+    }
+  ],
+  "totalMs": 49134,
+  "output": "{\"operations\":[{\"kind\":\"set_background\",\"targetMentionId\":\"m1\",\"color\":\"red\"},{\"kind\":\"set_background\",\"targetMentionId\":\"m2\",\"color\":\"blue\"}]}"
+}

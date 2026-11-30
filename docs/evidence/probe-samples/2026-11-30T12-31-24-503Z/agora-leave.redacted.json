@@ -1,0 +1,15 @@
+{
+  "first": {
+    "status": 200,
+    "ms": 392,
+    "body": {}
+  },
+  "repeated": {
+    "status": 400,
+    "ms": 190,
+    "body": {
+      "detail": "ErrConflict",
+      "reason": "Conflict: The task is already in the process of shutting down."
+    }
+  }
+}

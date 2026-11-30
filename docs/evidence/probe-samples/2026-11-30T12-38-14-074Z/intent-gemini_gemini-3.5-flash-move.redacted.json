@@ -1,0 +1,12 @@
+{
+  "candidate": "gemini/gemini-3.5-flash",
+  "case": "move",
+  "attempts": [
+    {
+      "status": 200,
+      "ms": 14185
+    }
+  ],
+  "totalMs": 14185,
+  "output": "{\"operations\":[{\"kind\":\"move_to\",\"targetMentionId\":\"m1\",\"destinationMentionId\":\"m2\"}]}"
+}

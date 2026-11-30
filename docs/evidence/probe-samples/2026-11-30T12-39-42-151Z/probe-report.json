@@ -1,0 +1,217 @@
+{
+  "runId": "2026-11-30T12-39-42-151Z",
+  "probedAt": "2026-11-30T12:39:42.152Z",
+  "mode": "synthetic",
+  "envSource": "..\\..\\apps\\server\\.env",
+  "geminiKeyFrom": "VOICE_COPILOT_MLLM_API_KEY",
+  "checks": [
+    {
+      "name": "env",
+      "status": "PASS",
+      "summary": "all required names present (source ..\\..\\apps\\server\\.env)",
+      "missing": []
+    },
+    {
+      "name": "intent.gemini/gemini-3.8-flash.two-colors",
+      "status": "FAIL",
+      "summary": "3 attempt(s) [503:10128ms, 429:251ms, 503:2108ms], total 17003 ms incl. backoff; {\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.\",\n    \"status\": \"UNAVAILABLE\"\n  }\n}\n",
+      "attempts": [
+        {
+          "status": 503,
+          "ms": 10128
+        },
+        {
+          "status": 429,
+          "ms": 251
+        },
+        {
+          "status": 503,
+          "ms": 2108
+        }
+      ],
+      "totalMs": 17003,
+      "output": ""
+    },
+    {
+      "name": "intent.gemini/gemini-3.8-flash.move",
+      "status": "FAIL",
+      "summary": "3 attempt(s) [429:166ms, 429:191ms, 429:196ms], total 5070 ms incl. backoff; {\n  \"error\": {\n    \"code\": 429,\n    \"message\": \"You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/do…",
+      "attempts": [
+        {
+          "status": 429,
+          "ms": 166
+        },
+        {
+          "status": 429,
+          "ms": 191
+        },
+        {
+          "status": 429,
+          "ms": 196
+        }
+      ],
+      "totalMs": 5070,
+      "output": ""
+    },
+    {
+      "name": "intent.gemini/gemini-3.5-flash.two-colors",
+      "status": "PASS",
+      "summary": "2 attempt(s) [0:30004ms, 200:17624ms], total 49134 ms incl. backoff; {\"operations\":[{\"kind\":\"set_background\",\"targetMentionId\":\"m1\",\"color\":\"red\"},{\"kind\":\"set_background\",\"targetMentionId\":\"m2\",\"color\":\"blue\"}]}",
+      "attempts": [
+        {
+          "status": 0,
+          "ms": 30004,
+          "error": "timeout after 30000 ms"
+        },
+        {
+          "status": 200,
+          "ms": 17624
+        }
+      ],
+      "totalMs": 49134,
+      "output": {
+        "operations": [
+          {
+            "kind": "set_background",
+            "targetMentionId": "m1",
+            "color": "red"
+          },
+          {
+            "kind": "set_background",
+            "targetMentionId": "m2",
+            "color": "blue"
+          }
+        ]
+      }
+    },
+    {
+      "name": "intent.gemini/gemini-3.5-flash.move",
+      "status": "PASS",
+      "summary": "3 attempt(s) [0:30012ms, 429:659ms, 200:2668ms], total 37849 ms incl. backoff; {\"operations\":[{\"kind\":\"move_to\",\"targetMentionId\":\"m1\",\"destinationMentionId\":\"m2\"}]}",
+      "attempts": [
+        {
+          "status": 0,
+          "ms": 30012,
+          "error": "timeout after 30000 ms"
+        },
+        {
+          "status": 429,
+          "ms": 659
+        },
+        {
+          "status": 200,
+          "ms": 2668
+        }
+      ],
+      "totalMs": 37849,
+      "output": {
+        "operations": [
+          {
+            "kind": "move_to",
+            "targetMentionId": "m1",
+            "destinationMentionId": "m2"
+          }
+        ]
+      }
+    },
+    {
+      "name": "intent.gemini/gemini-3.1-flash-lite.two-colors",
+      "status": "PASS",
+      "summary": "1 attempt(s) [200:986ms], total 986 ms incl. backoff; {\n  \"operations\": [\n    {\n      \"kind\": \"set_background\",\n      \"targetMentionId\": \"m1\",\n      \"color\": \"red\"\n    },\n    {\n      \"kind\": \"set_background\",\n      \"targetMentionId\": \"m2\",\n      \"color\":…",
+      "attempts": [
+        {
+          "status": 200,
+          "ms": 986
+        }
+      ],
+      "totalMs": 986,
+      "output": {
+        "operations": [
+          {
+            "kind": "set_background",
+            "targetMentionId": "m1",
+            "color": "red"
+          },
+          {
+            "kind": "set_background",
+            "targetMentionId": "m2",
+            "color": "blue"
+          }
+        ]
+      }
+    },
+    {
+      "name": "intent.gemini/gemini-3.1-flash-lite.move",
+      "status": "PASS",
+      "summary": "2 attempt(s) [503:1602ms, 200:1198ms], total 4313 ms incl. backoff; {\"operations\":[{\"kind\":\"move_to\",\"targetMentionId\":\"m1\",\"destinationMentionId\":\"m2\"}]}",
+      "attempts": [
+        {
+          "status": 503,
+          "ms": 1602
+        },
+        {
+          "status": 200,
+          "ms": 1198
+        }
+      ],
+      "totalMs": 4313,
+      "output": {
+        "operations": [
+          {
+            "kind": "move_to",
+            "targetMentionId": "m1",
+            "destinationMentionId": "m2"
+          }
+        ]
+      }
+    },
+    {
+      "name": "intent.openai-compatible/gpt-6.1-sol.two-colors",
+      "status": "PASS",
+      "summary": "1 attempt(s) [200:4939ms], total 4939 ms incl. backoff; {\"operations\":[{\"kind\":\"set_background\",\"targetMentionId\":\"m1\",\"color\":\"red\"},{\"kind\":\"set_background\",\"targetMentionId\":\"m2\",\"color\":\"blue\"}]}",
+      "attempts": [
+        {
+          "status": 200,
+          "ms": 4939
+        }
+      ],
+      "totalMs": 4939,
+      "output": {
+        "operations": [
+          {
+            "kind": "set_background",
+            "targetMentionId": "m1",
+            "color": "red"
+          },
+          {
+            "kind": "set_background",
+            "targetMentionId": "m2",
+            "color": "blue"
+          }
+        ]
+      }
+    },
+    {
+      "name": "intent.openai-compatible/gpt-6.1-sol.move",
+      "status": "PASS",
+      "summary": "1 attempt(s) [200:3489ms], total 3489 ms incl. backoff; {\"operations\":[{\"kind\":\"move_to\",\"targetMentionId\":\"m1\",\"destinationMentionId\":\"m2\"}]}",
+      "attempts": [
+        {
+          "status": 200,
+          "ms": 3489
+        }
+      ],
+      "totalMs": 3489,
+      "output": {
+        "operations": [
+          {
+            "kind": "move_to",
+            "targetMentionId": "m1",
+            "destinationMentionId": "m2"
+          }
+        ]
+      }
+    }
+  ],
+  "only": "intent"
+}

@@ -6,6 +6,7 @@
 - 映射：`api/copilot/sessions.ts` → `server/point-speak/routes/sessions.ts`；`api/copilot/leave.ts` → `routes/leave.ts`；`api/align-and-edit.ts` → `routes/align-and-edit.ts`；`vercel.json` → `.vercel/output/config.json`（由构建脚本生成）。
 - 本地：`pnpm dev:point-speak` 用小型 Node 同源服务器挂载同一批打包后的处理器（本机无 Vercel CLI）。
 
-## D02 时间与意图 provider 候选（待 T01 实测冻结）
-- 时间：Gemini `gemini-3.5-transcribe`（Interactions API，verbatim + `timestamp_granularities:["word"]`），已确认现有 Key 的模型列表包含该模型。
-- 意图：优先同 Key Gemini 结构化输出，减少跨供应商故障面；不稳定时改用已配置的 OpenAI 兼容端点并严格运行时校验。
+## D02 时间与意图 provider（T01 实测后冻结，configVersion v1）
+- 时间：Gemini `gemini-3.5-transcribe`（Interactions API，verbatim + `timestamp_granularities:["word"]`，内联 16 kHz WAV）。
+- 意图：OpenAI 兼容端点（`INTENT_PROVIDER=openai-compatible`）。原计划优先同 Key Gemini；实测 6/6 用例中兼容端点全部首次成功、含重试总耗时 ≤6.0 s，而 Gemini 候选当日出现 503/429/超时（flash-lite 单次 27.2 s、2/6 需重试），因此改选。证据见 `capability-probe.md` §3。
+- Agora `leave`：2xx 成功；404 或 400 + `ErrConflict`（已在关闭）视为已结束；其余为失败。

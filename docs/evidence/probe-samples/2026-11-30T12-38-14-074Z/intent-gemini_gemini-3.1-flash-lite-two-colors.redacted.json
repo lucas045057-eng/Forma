@@ -1,0 +1,16 @@
+{
+  "candidate": "gemini/gemini-3.1-flash-lite",
+  "case": "two-colors",
+  "attempts": [
+    {
+      "status": 503,
+      "ms": 1875
+    },
+    {
+      "status": 200,
+      "ms": 1302
+    }
+  ],
+  "totalMs": 4680,
+  "output": "{\n  \"operations\": [\n    {\n      \"kind\": \"set_background\",\n      \"targetMentionId\": \"m1\",\n      \"color\": \"red\"\n    },\n    {\n      \"kind\": \"set_background\",\n      \"targetMentionId\": \"m2\",\n      \"color\": \"blue\"\n    }\n  ]\n}"
+}

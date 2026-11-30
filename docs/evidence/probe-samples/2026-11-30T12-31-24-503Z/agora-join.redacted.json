@@ -1,0 +1,52 @@
+{
+  "request": {
+    "name": "ps_probe_mx38yrfn",
+    "properties": {
+      "channel": "ps_probe_mx38yrfn",
+      "token": "[REDACTED]",
+      "agent_rtc_uid": "2001",
+      "remote_rtc_uids": [
+        "1001"
+      ],
+      "enable_string_uid": false,
+      "idle_timeout": 120,
+      "advanced_features": {
+        "enable_mllm": true
+      },
+      "parameters": {
+        "data_channel": "datastream",
+        "transcript": {
+          "enable": true,
+          "protocol_version": "v2"
+        }
+      },
+      "mllm": {
+        "enable": true,
+        "vendor": "gemini",
+        "url": "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent",
+        "api_key": "[REDACTED]",
+        "model": "models/gemini-3.8-live",
+        "instructions": "You only listen. Never speak.",
+        "transcribe_agent": false,
+        "transcribe_user": true,
+        "input_modalities": [
+          "audio"
+        ],
+        "output_modalities": [
+          "text"
+        ],
+        "params": {
+          "model": "models/gemini-3.8-live",
+          "instructions": "You only listen. Never speak."
+        }
+      }
+    }
+  },
+  "status": 200,
+  "ms": 2078,
+  "response": {
+    "agent_id": "A42AR92LT83YA66HC34MF44NW36CE36X",
+    "create_ts": 1796041883,
+    "status": "RUNNING"
+  }
+}

@@ -1,0 +1,1638 @@
+{
+  "runId": "2026-11-30T12-31-24-503Z",
+  "probedAt": "2026-11-30T12:31:24.504Z",
+  "mode": "synthetic",
+  "envSource": "..\\..\\apps\\server\\.env",
+  "geminiKeyFrom": "VOICE_COPILOT_MLLM_API_KEY",
+  "checks": [
+    {
+      "name": "env",
+      "status": "PASS",
+      "summary": "all required names present (source ..\\..\\apps\\server\\.env)",
+      "missing": []
+    },
+    {
+      "name": "agora.token",
+      "status": "PASS",
+      "summary": "AccessToken2 built locally (length 183, version prefix 007)"
+    },
+    {
+      "name": "agora.rest",
+      "status": "PASS",
+      "summary": "GET /agents → HTTP 200 in 323 ms",
+      "httpStatus": 200,
+      "ms": 323
+    },
+    {
+      "name": "agora.join(text-only,no-greeting)",
+      "status": "PASS",
+      "summary": "POST /join (mllm vendor gemini, model models/gemini-3.8-live, output_modalities [text]) → HTTP 200 in 2078 ms",
+      "httpStatus": 200,
+      "ms": 2078,
+      "mllmModel": "models/gemini-3.8-live",
+      "responseKeys": [
+        "agent_id",
+        "create_ts",
+        "status"
+      ]
+    },
+    {
+      "name": "agora.leave",
+      "status": "PASS",
+      "summary": "leave → HTTP 200; repeated leave → HTTP 400 {\"detail\":\"ErrConflict\",\"reason\":\"Conflict: The task is already in the process of shutting down.\"}",
+      "httpStatus": 200,
+      "repeatStatus": 400,
+      "repeatBody": {
+        "detail": "ErrConflict",
+        "reason": "Conflict: The task is already in the process of shutting down."
+      }
+    },
+    {
+      "name": "timing.synthetic-audio",
+      "status": "PASS",
+      "summary": "TTS gemini-3.8-flash-lite-tts audio/wav; duration 7250 ms; placements [{\"phrase\":\"这个改成红色\",\"voicedStartMs\":800,\"voicedEndMs\":2490},{\"phrase\":\"这个改成蓝色\",\"voicedStartMs\":2990,\"voicedEndMs\":4640},{\"phrase\":\"把这个挪到这里\",\"voicedStartMs\":5140,\"voicedEndMs\":6850}]",
+      "mode": "synthetic",
+      "placements": [
+        {
+          "phrase": "这个改成红色",
+          "voicedStartMs": 800,
+          "voicedEndMs": 2490
+        },
+        {
+          "phrase": "这个改成蓝色",
+          "voicedStartMs": 2990,
+          "voicedEndMs": 4640
+        },
+        {
+          "phrase": "把这个挪到这里",
+          "voicedStartMs": 5140,
+          "voicedEndMs": 6850
+        }
+      ],
+      "sampleRate": 24000,
+      "durationMs": 7250
+    },
+    {
+      "name": "timing.native-r1(24000Hz)",
+      "status": "PASS",
+      "summary": "HTTP 200, 1 attempt(s) [200:3737ms], total 3737 ms incl. backoff; text「这个改成红色。这个改成蓝色。把这个挪到这里。」; 19 words; index UTF-8 bytes; offsets parsed; observed quantum 100 ms; phrase-onset diffs [0,10,-40] ms",
+      "mode": "synthetic",
+      "httpStatus": 200,
+      "attempts": [
+        {
+          "status": 200,
+          "ms": 3737
+        }
+      ],
+      "totalMs": 3737,
+      "transcript": "这个改成红色。这个改成蓝色。把这个挪到这里。",
+      "words": [
+        {
+          "text": "这",
+          "startIndex": 0,
+          "endIndex": 3,
+          "startMs": 800,
+          "endMs": 1000,
+          "rawStart": "0.800s",
+          "rawEnd": "1s"
+        },
+        {
+          "text": "个",
+          "startIndex": 3,
+          "endIndex": 6,
+          "startMs": 1000,
+          "endMs": 1200,
+          "rawStart": "1s",
+          "rawEnd": "1.200s"
+        },
+        {
+          "text": "改",
+          "startIndex": 6,
+          "endIndex": 9,
+          "startMs": 1200,
+          "endMs": 1400,
+          "rawStart": "1.200s",
+          "rawEnd": "1.400s"
+        },
+        {
+          "text": "成",
+          "startIndex": 9,
+          "endIndex": 12,
+          "startMs": 1400,
+          "endMs": 1800,
+          "rawStart": "1.400s",
+          "rawEnd": "1.800s"
+        },
+        {
+          "text": "红",
+          "startIndex": 12,
+          "endIndex": 15,
+          "startMs": 1800,
+          "endMs": 2200,
+          "rawStart": "1.800s",
+          "rawEnd": "2.200s"
+        },
+        {
+          "text": "色。",
+          "startIndex": 15,
+          "endIndex": 21,
+          "startMs": 2200,
+          "endMs": 2500,
+          "rawStart": "2.200s",
+          "rawEnd": "2.500s"
+        },
+        {
+          "text": "这",
+          "startIndex": 21,
+          "endIndex": 24,
+          "startMs": 3000,
+          "endMs": 3200,
+          "rawStart": "3s",
+          "rawEnd": "3.200s"
+        },
+        {
+          "text": "个",
+          "startIndex": 24,
+          "endIndex": 27,
+          "startMs": 3200,
+          "endMs": 3500,
+          "rawStart": "3.200s",
+          "rawEnd": "3.500s"
+        },
+        {
+          "text": "改",
+          "startIndex": 27,
+          "endIndex": 30,
+          "startMs": 3500,
+          "endMs": 3700,
+          "rawStart": "3.500s",
+          "rawEnd": "3.700s"
+        },
+        {
+          "text": "成",
+          "startIndex": 30,
+          "endIndex": 33,
+          "startMs": 3700,
+          "endMs": 4100,
+          "rawStart": "3.700s",
+          "rawEnd": "4.100s"
+        },
+        {
+          "text": "蓝",
+          "startIndex": 33,
+          "endIndex": 36,
+          "startMs": 4100,
+          "endMs": 4400,
+          "rawStart": "4.100s",
+          "rawEnd": "4.400s"
+        },
+        {
+          "text": "色。",
+          "startIndex": 36,
+          "endIndex": 42,
+          "startMs": 4400,
+          "endMs": 4600,
+          "rawStart": "4.400s",
+          "rawEnd": "4.600s"
+        },
+        {
+          "text": "把",
+          "startIndex": 42,
+          "endIndex": 45,
+          "startMs": 5100,
+          "endMs": 5300,
+          "rawStart": "5.100s",
+          "rawEnd": "5.300s"
+        },
+        {
+          "text": "这",
+          "startIndex": 45,
+          "endIndex": 48,
+          "startMs": 5300,
+          "endMs": 5500,
+          "rawStart": "5.300s",
+          "rawEnd": "5.500s"
+        },
+        {
+          "text": "个",
+          "startIndex": 48,
+          "endIndex": 51,
+          "startMs": 5500,
+          "endMs": 5900,
+          "rawStart": "5.500s",
+          "rawEnd": "5.900s"
+        },
+        {
+          "text": "挪",
+          "startIndex": 51,
+          "endIndex": 54,
+          "startMs": 5900,
+          "endMs": 6300,
+          "rawStart": "5.900s",
+          "rawEnd": "6.300s"
+        },
+        {
+          "text": "到",
+          "startIndex": 54,
+          "endIndex": 57,
+          "startMs": 6300,
+          "endMs": 6500,
+          "rawStart": "6.300s",
+          "rawEnd": "6.500s"
+        },
+        {
+          "text": "这",
+          "startIndex": 57,
+          "endIndex": 60,
+          "startMs": 6500,
+          "endMs": 6800,
+          "rawStart": "6.500s",
+          "rawEnd": "6.800s"
+        },
+        {
+          "text": "里。",
+          "startIndex": 60,
+          "endIndex": 66,
+          "startMs": 6800,
+          "endMs": 6900,
+          "rawStart": "6.800s",
+          "rawEnd": "6.900s"
+        }
+      ],
+      "indexIsUtf8": true,
+      "offsetsParsed": true,
+      "monotonic": true,
+      "observedQuantumMs": 100,
+      "phraseOnsets": [
+        {
+          "phrase": "这个改成红色",
+          "firstWord": "这",
+          "referenceMs": 800,
+          "returnedMs": 800,
+          "diffMs": 0
+        },
+        {
+          "phrase": "这个改成蓝色",
+          "firstWord": "这",
+          "referenceMs": 2990,
+          "returnedMs": 3000,
+          "diffMs": 10
+        },
+        {
+          "phrase": "把这个挪到这里",
+          "firstWord": "把",
+          "referenceMs": 5140,
+          "returnedMs": 5100,
+          "diffMs": -40
+        }
+      ]
+    },
+    {
+      "name": "timing.16k-r1(16000Hz)",
+      "status": "PASS",
+      "summary": "HTTP 200, 1 attempt(s) [200:3525ms], total 3525 ms incl. backoff; text「这个改成红色。这个改成蓝色。把这个挪到这里。」; 19 words; index UTF-8 bytes; offsets parsed; observed quantum 100 ms; phrase-onset diffs [0,10,-40] ms",
+      "mode": "synthetic",
+      "httpStatus": 200,
+      "attempts": [
+        {
+          "status": 200,
+          "ms": 3525
+        }
+      ],
+      "totalMs": 3525,
+      "transcript": "这个改成红色。这个改成蓝色。把这个挪到这里。",
+      "words": [
+        {
+          "text": "这",
+          "startIndex": 0,
+          "endIndex": 3,
+          "startMs": 800,
+          "endMs": 1000,
+          "rawStart": "0.800s",
+          "rawEnd": "1s"
+        },
+        {
+          "text": "个",
+          "startIndex": 3,
+          "endIndex": 6,
+          "startMs": 1000,
+          "endMs": 1200,
+          "rawStart": "1s",
+          "rawEnd": "1.200s"
+        },
+        {
+          "text": "改",
+          "startIndex": 6,
+          "endIndex": 9,
+          "startMs": 1200,
+          "endMs": 1400,
+          "rawStart": "1.200s",
+          "rawEnd": "1.400s"
+        },
+        {
+          "text": "成",
+          "startIndex": 9,
+          "endIndex": 12,
+          "startMs": 1400,
+          "endMs": 1800,
+          "rawStart": "1.400s",
+          "rawEnd": "1.800s"
+        },
+        {
+          "text": "红",
+          "startIndex": 12,
+          "endIndex": 15,
+          "startMs": 1800,
+          "endMs": 2200,
+          "rawStart": "1.800s",
+          "rawEnd": "2.200s"
+        },
+        {
+          "text": "色。",
+          "startIndex": 15,
+          "endIndex": 21,
+          "startMs": 2200,
+          "endMs": 2500,
+          "rawStart": "2.200s",
+          "rawEnd": "2.500s"
+        },
+        {
+          "text": "这",
+          "startIndex": 21,
+          "endIndex": 24,
+          "startMs": 3000,
+          "endMs": 3200,
+          "rawStart": "3s",
+          "rawEnd": "3.200s"
+        },
+        {
+          "text": "个",
+          "startIndex": 24,
+          "endIndex": 27,
+          "startMs": 3200,
+          "endMs": 3500,
+          "rawStart": "3.200s",
+          "rawEnd": "3.500s"
+        },
+        {
+          "text": "改",
+          "startIndex": 27,
+          "endIndex": 30,
+          "startMs": 3500,
+          "endMs": 3800,
+          "rawStart": "3.500s",
+          "rawEnd": "3.800s"
+        },
+        {
+          "text": "成",
+          "startIndex": 30,
+          "endIndex": 33,
+          "startMs": 3800,
+          "endMs": 4100,
+          "rawStart": "3.800s",
+          "rawEnd": "4.100s"
+        },
+        {
+          "text": "蓝",
+          "startIndex": 33,
+          "endIndex": 36,
+          "startMs": 4100,
+          "endMs": 4400,
+          "rawStart": "4.100s",
+          "rawEnd": "4.400s"
+        },
+        {
+          "text": "色。",
+          "startIndex": 36,
+          "endIndex": 42,
+          "startMs": 4400,
+          "endMs": 4600,
+          "rawStart": "4.400s",
+          "rawEnd": "4.600s"
+        },
+        {
+          "text": "把",
+          "startIndex": 42,
+          "endIndex": 45,
+          "startMs": 5100,
+          "endMs": 5300,
+          "rawStart": "5.100s",
+          "rawEnd": "5.300s"
+        },
+        {
+          "text": "这",
+          "startIndex": 45,
+          "endIndex": 48,
+          "startMs": 5300,
+          "endMs": 5500,
+          "rawStart": "5.300s",
+          "rawEnd": "5.500s"
+        },
+        {
+          "text": "个",
+          "startIndex": 48,
+          "endIndex": 51,
+          "startMs": 5500,
+          "endMs": 5900,
+          "rawStart": "5.500s",
+          "rawEnd": "5.900s"
+        },
+        {
+          "text": "挪",
+          "startIndex": 51,
+          "endIndex": 54,
+          "startMs": 5900,
+          "endMs": 6300,
+          "rawStart": "5.900s",
+          "rawEnd": "6.300s"
+        },
+        {
+          "text": "到",
+          "startIndex": 54,
+          "endIndex": 57,
+          "startMs": 6300,
+          "endMs": 6500,
+          "rawStart": "6.300s",
+          "rawEnd": "6.500s"
+        },
+        {
+          "text": "这",
+          "startIndex": 57,
+          "endIndex": 60,
+          "startMs": 6500,
+          "endMs": 6700,
+          "rawStart": "6.500s",
+          "rawEnd": "6.700s"
+        },
+        {
+          "text": "里。",
+          "startIndex": 60,
+          "endIndex": 66,
+          "startMs": 6700,
+          "endMs": 6800,
+          "rawStart": "6.700s",
+          "rawEnd": "6.800s"
+        }
+      ],
+      "indexIsUtf8": true,
+      "offsetsParsed": true,
+      "monotonic": true,
+      "observedQuantumMs": 100,
+      "phraseOnsets": [
+        {
+          "phrase": "这个改成红色",
+          "firstWord": "这",
+          "referenceMs": 800,
+          "returnedMs": 800,
+          "diffMs": 0
+        },
+        {
+          "phrase": "这个改成蓝色",
+          "firstWord": "这",
+          "referenceMs": 2990,
+          "returnedMs": 3000,
+          "diffMs": 10
+        },
+        {
+          "phrase": "把这个挪到这里",
+          "firstWord": "把",
+          "referenceMs": 5140,
+          "returnedMs": 5100,
+          "diffMs": -40
+        }
+      ]
+    },
+    {
+      "name": "timing.rate-compare-r1",
+      "status": "INFO",
+      "summary": "4 word boundaries differ between 24000 Hz and 16 kHz",
+      "differences": [
+        {
+          "index": 8,
+          "native": "改 3500-3700",
+          "k16": "改 3500-3800"
+        },
+        {
+          "index": 9,
+          "native": "成 3700-4100",
+          "k16": "成 3800-4100"
+        },
+        {
+          "index": 17,
+          "native": "这 6500-6800",
+          "k16": "这 6500-6700"
+        },
+        {
+          "index": 18,
+          "native": "里。 6800-6900",
+          "k16": "里。 6700-6800"
+        }
+      ]
+    },
+    {
+      "name": "timing.native-r2(24000Hz)",
+      "status": "PASS",
+      "summary": "HTTP 200, 1 attempt(s) [200:3151ms], total 3152 ms incl. backoff; text「这个改成红色。这个改成蓝色。把这个挪到这里。」; 19 words; index UTF-8 bytes; offsets parsed; observed quantum 100 ms; phrase-onset diffs [0,10,-40] ms",
+      "mode": "synthetic",
+      "httpStatus": 200,
+      "attempts": [
+        {
+          "status": 200,
+          "ms": 3151
+        }
+      ],
+      "totalMs": 3152,
+      "transcript": "这个改成红色。这个改成蓝色。把这个挪到这里。",
+      "words": [
+        {
+          "text": "这",
+          "startIndex": 0,
+          "endIndex": 3,
+          "startMs": 800,
+          "endMs": 1000,
+          "rawStart": "0.800s",
+          "rawEnd": "1s"
+        },
+        {
+          "text": "个",
+          "startIndex": 3,
+          "endIndex": 6,
+          "startMs": 1000,
+          "endMs": 1200,
+          "rawStart": "1s",
+          "rawEnd": "1.200s"
+        },
+        {
+          "text": "改",
+          "startIndex": 6,
+          "endIndex": 9,
+          "startMs": 1200,
+          "endMs": 1400,
+          "rawStart": "1.200s",
+          "rawEnd": "1.400s"
+        },
+        {
+          "text": "成",
+          "startIndex": 9,
+          "endIndex": 12,
+          "startMs": 1400,
+          "endMs": 1800,
+          "rawStart": "1.400s",
+          "rawEnd": "1.800s"
+        },
+        {
+          "text": "红",
+          "startIndex": 12,
+          "endIndex": 15,
+          "startMs": 1800,
+          "endMs": 2200,
+          "rawStart": "1.800s",
+          "rawEnd": "2.200s"
+        },
+        {
+          "text": "色。",
+          "startIndex": 15,
+          "endIndex": 21,
+          "startMs": 2200,
+          "endMs": 2500,
+          "rawStart": "2.200s",
+          "rawEnd": "2.500s"
+        },
+        {
+          "text": "这",
+          "startIndex": 21,
+          "endIndex": 24,
+          "startMs": 3000,
+          "endMs": 3200,
+          "rawStart": "3s",
+          "rawEnd": "3.200s"
+        },
+        {
+          "text": "个",
+          "startIndex": 24,
+          "endIndex": 27,
+          "startMs": 3200,
+          "endMs": 3500,
+          "rawStart": "3.200s",
+          "rawEnd": "3.500s"
+        },
+        {
+          "text": "改",
+          "startIndex": 27,
+          "endIndex": 30,
+          "startMs": 3500,
+          "endMs": 3700,
+          "rawStart": "3.500s",
+          "rawEnd": "3.700s"
+        },
+        {
+          "text": "成",
+          "startIndex": 30,
+          "endIndex": 33,
+          "startMs": 3700,
+          "endMs": 4100,
+          "rawStart": "3.700s",
+          "rawEnd": "4.100s"
+        },
+        {
+          "text": "蓝",
+          "startIndex": 33,
+          "endIndex": 36,
+          "startMs": 4100,
+          "endMs": 4400,
+          "rawStart": "4.100s",
+          "rawEnd": "4.400s"
+        },
+        {
+          "text": "色。",
+          "startIndex": 36,
+          "endIndex": 42,
+          "startMs": 4400,
+          "endMs": 4600,
+          "rawStart": "4.400s",
+          "rawEnd": "4.600s"
+        },
+        {
+          "text": "把",
+          "startIndex": 42,
+          "endIndex": 45,
+          "startMs": 5100,
+          "endMs": 5300,
+          "rawStart": "5.100s",
+          "rawEnd": "5.300s"
+        },
+        {
+          "text": "这",
+          "startIndex": 45,
+          "endIndex": 48,
+          "startMs": 5300,
+          "endMs": 5500,
+          "rawStart": "5.300s",
+          "rawEnd": "5.500s"
+        },
+        {
+          "text": "个",
+          "startIndex": 48,
+          "endIndex": 51,
+          "startMs": 5500,
+          "endMs": 5900,
+          "rawStart": "5.500s",
+          "rawEnd": "5.900s"
+        },
+        {
+          "text": "挪",
+          "startIndex": 51,
+          "endIndex": 54,
+          "startMs": 5900,
+          "endMs": 6300,
+          "rawStart": "5.900s",
+          "rawEnd": "6.300s"
+        },
+        {
+          "text": "到",
+          "startIndex": 54,
+          "endIndex": 57,
+          "startMs": 6300,
+          "endMs": 6500,
+          "rawStart": "6.300s",
+          "rawEnd": "6.500s"
+        },
+        {
+          "text": "这",
+          "startIndex": 57,
+          "endIndex": 60,
+          "startMs": 6500,
+          "endMs": 6800,
+          "rawStart": "6.500s",
+          "rawEnd": "6.800s"
+        },
+        {
+          "text": "里。",
+          "startIndex": 60,
+          "endIndex": 66,
+          "startMs": 6800,
+          "endMs": 6900,
+          "rawStart": "6.800s",
+          "rawEnd": "6.900s"
+        }
+      ],
+      "indexIsUtf8": true,
+      "offsetsParsed": true,
+      "monotonic": true,
+      "observedQuantumMs": 100,
+      "phraseOnsets": [
+        {
+          "phrase": "这个改成红色",
+          "firstWord": "这",
+          "referenceMs": 800,
+          "returnedMs": 800,
+          "diffMs": 0
+        },
+        {
+          "phrase": "这个改成蓝色",
+          "firstWord": "这",
+          "referenceMs": 2990,
+          "returnedMs": 3000,
+          "diffMs": 10
+        },
+        {
+          "phrase": "把这个挪到这里",
+          "firstWord": "把",
+          "referenceMs": 5140,
+          "returnedMs": 5100,
+          "diffMs": -40
+        }
+      ]
+    },
+    {
+      "name": "timing.16k-r2(16000Hz)",
+      "status": "PASS",
+      "summary": "HTTP 200, 1 attempt(s) [200:2939ms], total 2939 ms incl. backoff; text「这个改成红色。这个改成蓝色。把这个挪到这里。」; 19 words; index UTF-8 bytes; offsets parsed; observed quantum 100 ms; phrase-onset diffs [0,10,-40] ms",
+      "mode": "synthetic",
+      "httpStatus": 200,
+      "attempts": [
+        {
+          "status": 200,
+          "ms": 2939
+        }
+      ],
+      "totalMs": 2939,
+      "transcript": "这个改成红色。这个改成蓝色。把这个挪到这里。",
+      "words": [
+        {
+          "text": "这",
+          "startIndex": 0,
+          "endIndex": 3,
+          "startMs": 800,
+          "endMs": 1000,
+          "rawStart": "0.800s",
+          "rawEnd": "1s"
+        },
+        {
+          "text": "个",
+          "startIndex": 3,
+          "endIndex": 6,
+          "startMs": 1000,
+          "endMs": 1200,
+          "rawStart": "1s",
+          "rawEnd": "1.200s"
+        },
+        {
+          "text": "改",
+          "startIndex": 6,
+          "endIndex": 9,
+          "startMs": 1200,
+          "endMs": 1400,
+          "rawStart": "1.200s",
+          "rawEnd": "1.400s"
+        },
+        {
+          "text": "成",
+          "startIndex": 9,
+          "endIndex": 12,
+          "startMs": 1400,
+          "endMs": 1800,
+          "rawStart": "1.400s",
+          "rawEnd": "1.800s"
+        },
+        {
+          "text": "红",
+          "startIndex": 12,
+          "endIndex": 15,
+          "startMs": 1800,
+          "endMs": 2200,
+          "rawStart": "1.800s",
+          "rawEnd": "2.200s"
+        },
+        {
+          "text": "色。",
+          "startIndex": 15,
+          "endIndex": 21,
+          "startMs": 2200,
+          "endMs": 2500,
+          "rawStart": "2.200s",
+          "rawEnd": "2.500s"
+        },
+        {
+          "text": "这",
+          "startIndex": 21,
+          "endIndex": 24,
+          "startMs": 3000,
+          "endMs": 3200,
+          "rawStart": "3s",
+          "rawEnd": "3.200s"
+        },
+        {
+          "text": "个",
+          "startIndex": 24,
+          "endIndex": 27,
+          "startMs": 3200,
+          "endMs": 3500,
+          "rawStart": "3.200s",
+          "rawEnd": "3.500s"
+        },
+        {
+          "text": "改",
+          "startIndex": 27,
+          "endIndex": 30,
+          "startMs": 3500,
+          "endMs": 3800,
+          "rawStart": "3.500s",
+          "rawEnd": "3.800s"
+        },
+        {
+          "text": "成",
+          "startIndex": 30,
+          "endIndex": 33,
+          "startMs": 3800,
+          "endMs": 4100,
+          "rawStart": "3.800s",
+          "rawEnd": "4.100s"
+        },
+        {
+          "text": "蓝",
+          "startIndex": 33,
+          "endIndex": 36,
+          "startMs": 4100,
+          "endMs": 4400,
+          "rawStart": "4.100s",
+          "rawEnd": "4.400s"
+        },
+        {
+          "text": "色。",
+          "startIndex": 36,
+          "endIndex": 42,
+          "startMs": 4400,
+          "endMs": 4600,
+          "rawStart": "4.400s",
+          "rawEnd": "4.600s"
+        },
+        {
+          "text": "把",
+          "startIndex": 42,
+          "endIndex": 45,
+          "startMs": 5100,
+          "endMs": 5300,
+          "rawStart": "5.100s",
+          "rawEnd": "5.300s"
+        },
+        {
+          "text": "这",
+          "startIndex": 45,
+          "endIndex": 48,
+          "startMs": 5300,
+          "endMs": 5500,
+          "rawStart": "5.300s",
+          "rawEnd": "5.500s"
+        },
+        {
+          "text": "个",
+          "startIndex": 48,
+          "endIndex": 51,
+          "startMs": 5500,
+          "endMs": 5900,
+          "rawStart": "5.500s",
+          "rawEnd": "5.900s"
+        },
+        {
+          "text": "挪",
+          "startIndex": 51,
+          "endIndex": 54,
+          "startMs": 5900,
+          "endMs": 6300,
+          "rawStart": "5.900s",
+          "rawEnd": "6.300s"
+        },
+        {
+          "text": "到",
+          "startIndex": 54,
+          "endIndex": 57,
+          "startMs": 6300,
+          "endMs": 6500,
+          "rawStart": "6.300s",
+          "rawEnd": "6.500s"
+        },
+        {
+          "text": "这",
+          "startIndex": 57,
+          "endIndex": 60,
+          "startMs": 6500,
+          "endMs": 6700,
+          "rawStart": "6.500s",
+          "rawEnd": "6.700s"
+        },
+        {
+          "text": "里。",
+          "startIndex": 60,
+          "endIndex": 66,
+          "startMs": 6700,
+          "endMs": 6800,
+          "rawStart": "6.700s",
+          "rawEnd": "6.800s"
+        }
+      ],
+      "indexIsUtf8": true,
+      "offsetsParsed": true,
+      "monotonic": true,
+      "observedQuantumMs": 100,
+      "phraseOnsets": [
+        {
+          "phrase": "这个改成红色",
+          "firstWord": "这",
+          "referenceMs": 800,
+          "returnedMs": 800,
+          "diffMs": 0
+        },
+        {
+          "phrase": "这个改成蓝色",
+          "firstWord": "这",
+          "referenceMs": 2990,
+          "returnedMs": 3000,
+          "diffMs": 10
+        },
+        {
+          "phrase": "把这个挪到这里",
+          "firstWord": "把",
+          "referenceMs": 5140,
+          "returnedMs": 5100,
+          "diffMs": -40
+        }
+      ]
+    },
+    {
+      "name": "timing.rate-compare-r2",
+      "status": "INFO",
+      "summary": "4 word boundaries differ between 24000 Hz and 16 kHz",
+      "differences": [
+        {
+          "index": 8,
+          "native": "改 3500-3700",
+          "k16": "改 3500-3800"
+        },
+        {
+          "index": 9,
+          "native": "成 3700-4100",
+          "k16": "成 3800-4100"
+        },
+        {
+          "index": 17,
+          "native": "这 6500-6800",
+          "k16": "这 6500-6700"
+        },
+        {
+          "index": 18,
+          "native": "里。 6800-6900",
+          "k16": "里。 6700-6800"
+        }
+      ]
+    },
+    {
+      "name": "timing.native-r3(24000Hz)",
+      "status": "PASS",
+      "summary": "HTTP 200, 1 attempt(s) [200:3427ms], total 3427 ms incl. backoff; text「这个改成红色。这个改成蓝色。把这个挪到这里。」; 19 words; index UTF-8 bytes; offsets parsed; observed quantum 100 ms; phrase-onset diffs [0,10,-40] ms",
+      "mode": "synthetic",
+      "httpStatus": 200,
+      "attempts": [
+        {
+          "status": 200,
+          "ms": 3427
+        }
+      ],
+      "totalMs": 3427,
+      "transcript": "这个改成红色。这个改成蓝色。把这个挪到这里。",
+      "words": [
+        {
+          "text": "这",
+          "startIndex": 0,
+          "endIndex": 3,
+          "startMs": 800,
+          "endMs": 1000,
+          "rawStart": "0.800s",
+          "rawEnd": "1s"
+        },
+        {
+          "text": "个",
+          "startIndex": 3,
+          "endIndex": 6,
+          "startMs": 1000,
+          "endMs": 1200,
+          "rawStart": "1s",
+          "rawEnd": "1.200s"
+        },
+        {
+          "text": "改",
+          "startIndex": 6,
+          "endIndex": 9,
+          "startMs": 1200,
+          "endMs": 1400,
+          "rawStart": "1.200s",
+          "rawEnd": "1.400s"
+        },
+        {
+          "text": "成",
+          "startIndex": 9,
+          "endIndex": 12,
+          "startMs": 1400,
+          "endMs": 1800,
+          "rawStart": "1.400s",
+          "rawEnd": "1.800s"
+        },
+        {
+          "text": "红",
+          "startIndex": 12,
+          "endIndex": 15,
+          "startMs": 1800,
+          "endMs": 2200,
+          "rawStart": "1.800s",
+          "rawEnd": "2.200s"
+        },
+        {
+          "text": "色。",
+          "startIndex": 15,
+          "endIndex": 21,
+          "startMs": 2200,
+          "endMs": 2500,
+          "rawStart": "2.200s",
+          "rawEnd": "2.500s"
+        },
+        {
+          "text": "这",
+          "startIndex": 21,
+          "endIndex": 24,
+          "startMs": 3000,
+          "endMs": 3200,
+          "rawStart": "3s",
+          "rawEnd": "3.200s"
+        },
+        {
+          "text": "个",
+          "startIndex": 24,
+          "endIndex": 27,
+          "startMs": 3200,
+          "endMs": 3500,
+          "rawStart": "3.200s",
+          "rawEnd": "3.500s"
+        },
+        {
+          "text": "改",
+          "startIndex": 27,
+          "endIndex": 30,
+          "startMs": 3500,
+          "endMs": 3700,
+          "rawStart": "3.500s",
+          "rawEnd": "3.700s"
+        },
+        {
+          "text": "成",
+          "startIndex": 30,
+          "endIndex": 33,
+          "startMs": 3700,
+          "endMs": 4100,
+          "rawStart": "3.700s",
+          "rawEnd": "4.100s"
+        },
+        {
+          "text": "蓝",
+          "startIndex": 33,
+          "endIndex": 36,
+          "startMs": 4100,
+          "endMs": 4400,
+          "rawStart": "4.100s",
+          "rawEnd": "4.400s"
+        },
+        {
+          "text": "色。",
+          "startIndex": 36,
+          "endIndex": 42,
+          "startMs": 4400,
+          "endMs": 4600,
+          "rawStart": "4.400s",
+          "rawEnd": "4.600s"
+        },
+        {
+          "text": "把",
+          "startIndex": 42,
+          "endIndex": 45,
+          "startMs": 5100,
+          "endMs": 5300,
+          "rawStart": "5.100s",
+          "rawEnd": "5.300s"
+        },
+        {
+          "text": "这",
+          "startIndex": 45,
+          "endIndex": 48,
+          "startMs": 5300,
+          "endMs": 5500,
+          "rawStart": "5.300s",
+          "rawEnd": "5.500s"
+        },
+        {
+          "text": "个",
+          "startIndex": 48,
+          "endIndex": 51,
+          "startMs": 5500,
+          "endMs": 5900,
+          "rawStart": "5.500s",
+          "rawEnd": "5.900s"
+        },
+        {
+          "text": "挪",
+          "startIndex": 51,
+          "endIndex": 54,
+          "startMs": 5900,
+          "endMs": 6300,
+          "rawStart": "5.900s",
+          "rawEnd": "6.300s"
+        },
+        {
+          "text": "到",
+          "startIndex": 54,
+          "endIndex": 57,
+          "startMs": 6300,
+          "endMs": 6500,
+          "rawStart": "6.300s",
+          "rawEnd": "6.500s"
+        },
+        {
+          "text": "这",
+          "startIndex": 57,
+          "endIndex": 60,
+          "startMs": 6500,
+          "endMs": 6800,
+          "rawStart": "6.500s",
+          "rawEnd": "6.800s"
+        },
+        {
+          "text": "里。",
+          "startIndex": 60,
+          "endIndex": 66,
+          "startMs": 6800,
+          "endMs": 6900,
+          "rawStart": "6.800s",
+          "rawEnd": "6.900s"
+        }
+      ],
+      "indexIsUtf8": true,
+      "offsetsParsed": true,
+      "monotonic": true,
+      "observedQuantumMs": 100,
+      "phraseOnsets": [
+        {
+          "phrase": "这个改成红色",
+          "firstWord": "这",
+          "referenceMs": 800,
+          "returnedMs": 800,
+          "diffMs": 0
+        },
+        {
+          "phrase": "这个改成蓝色",
+          "firstWord": "这",
+          "referenceMs": 2990,
+          "returnedMs": 3000,
+          "diffMs": 10
+        },
+        {
+          "phrase": "把这个挪到这里",
+          "firstWord": "把",
+          "referenceMs": 5140,
+          "returnedMs": 5100,
+          "diffMs": -40
+        }
+      ]
+    },
+    {
+      "name": "timing.16k-r3(16000Hz)",
+      "status": "PASS",
+      "summary": "HTTP 200, 1 attempt(s) [200:3149ms], total 3149 ms incl. backoff; text「这个改成红色。这个改成蓝色。把这个挪到这里。」; 19 words; index UTF-8 bytes; offsets parsed; observed quantum 100 ms; phrase-onset diffs [0,10,-40] ms",
+      "mode": "synthetic",
+      "httpStatus": 200,
+      "attempts": [
+        {
+          "status": 200,
+          "ms": 3149
+        }
+      ],
+      "totalMs": 3149,
+      "transcript": "这个改成红色。这个改成蓝色。把这个挪到这里。",
+      "words": [
+        {
+          "text": "这",
+          "startIndex": 0,
+          "endIndex": 3,
+          "startMs": 800,
+          "endMs": 1000,
+          "rawStart": "0.800s",
+          "rawEnd": "1s"
+        },
+        {
+          "text": "个",
+          "startIndex": 3,
+          "endIndex": 6,
+          "startMs": 1000,
+          "endMs": 1200,
+          "rawStart": "1s",
+          "rawEnd": "1.200s"
+        },
+        {
+          "text": "改",
+          "startIndex": 6,
+          "endIndex": 9,
+          "startMs": 1200,
+          "endMs": 1400,
+          "rawStart": "1.200s",
+          "rawEnd": "1.400s"
+        },
+        {
+          "text": "成",
+          "startIndex": 9,
+          "endIndex": 12,
+          "startMs": 1400,
+          "endMs": 1800,
+          "rawStart": "1.400s",
+          "rawEnd": "1.800s"
+        },
+        {
+          "text": "红",
+          "startIndex": 12,
+          "endIndex": 15,
+          "startMs": 1800,
+          "endMs": 2200,
+          "rawStart": "1.800s",
+          "rawEnd": "2.200s"
+        },
+        {
+          "text": "色。",
+          "startIndex": 15,
+          "endIndex": 21,
+          "startMs": 2200,
+          "endMs": 2500,
+          "rawStart": "2.200s",
+          "rawEnd": "2.500s"
+        },
+        {
+          "text": "这",
+          "startIndex": 21,
+          "endIndex": 24,
+          "startMs": 3000,
+          "endMs": 3200,
+          "rawStart": "3s",
+          "rawEnd": "3.200s"
+        },
+        {
+          "text": "个",
+          "startIndex": 24,
+          "endIndex": 27,
+          "startMs": 3200,
+          "endMs": 3500,
+          "rawStart": "3.200s",
+          "rawEnd": "3.500s"
+        },
+        {
+          "text": "改",
+          "startIndex": 27,
+          "endIndex": 30,
+          "startMs": 3500,
+          "endMs": 3800,
+          "rawStart": "3.500s",
+          "rawEnd": "3.800s"
+        },
+        {
+          "text": "成",
+          "startIndex": 30,
+          "endIndex": 33,
+          "startMs": 3800,
+          "endMs": 4100,
+          "rawStart": "3.800s",
+          "rawEnd": "4.100s"
+        },
+        {
+          "text": "蓝",
+          "startIndex": 33,
+          "endIndex": 36,
+          "startMs": 4100,
+          "endMs": 4400,
+          "rawStart": "4.100s",
+          "rawEnd": "4.400s"
+        },
+        {
+          "text": "色。",
+          "startIndex": 36,
+          "endIndex": 42,
+          "startMs": 4400,
+          "endMs": 4600,
+          "rawStart": "4.400s",
+          "rawEnd": "4.600s"
+        },
+        {
+          "text": "把",
+          "startIndex": 42,
+          "endIndex": 45,
+          "startMs": 5100,
+          "endMs": 5300,
+          "rawStart": "5.100s",
+          "rawEnd": "5.300s"
+        },
+        {
+          "text": "这",
+          "startIndex": 45,
+          "endIndex": 48,
+          "startMs": 5300,
+          "endMs": 5500,
+          "rawStart": "5.300s",
+          "rawEnd": "5.500s"
+        },
+        {
+          "text": "个",
+          "startIndex": 48,
+          "endIndex": 51,
+          "startMs": 5500,
+          "endMs": 5900,
+          "rawStart": "5.500s",
+          "rawEnd": "5.900s"
+        },
+        {
+          "text": "挪",
+          "startIndex": 51,
+          "endIndex": 54,
+          "startMs": 5900,
+          "endMs": 6300,
+          "rawStart": "5.900s",
+          "rawEnd": "6.300s"
+        },
+        {
+          "text": "到",
+          "startIndex": 54,
+          "endIndex": 57,
+          "startMs": 6300,
+          "endMs": 6500,
+          "rawStart": "6.300s",
+          "rawEnd": "6.500s"
+        },
+        {
+          "text": "这",
+          "startIndex": 57,
+          "endIndex": 60,
+          "startMs": 6500,
+          "endMs": 6700,
+          "rawStart": "6.500s",
+          "rawEnd": "6.700s"
+        },
+        {
+          "text": "里。",
+          "startIndex": 60,
+          "endIndex": 66,
+          "startMs": 6700,
+          "endMs": 6800,
+          "rawStart": "6.700s",
+          "rawEnd": "6.800s"
+        }
+      ],
+      "indexIsUtf8": true,
+      "offsetsParsed": true,
+      "monotonic": true,
+      "observedQuantumMs": 100,
+      "phraseOnsets": [
+        {
+          "phrase": "这个改成红色",
+          "firstWord": "这",
+          "referenceMs": 800,
+          "returnedMs": 800,
+          "diffMs": 0
+        },
+        {
+          "phrase": "这个改成蓝色",
+          "firstWord": "这",
+          "referenceMs": 2990,
+          "returnedMs": 3000,
+          "diffMs": 10
+        },
+        {
+          "phrase": "把这个挪到这里",
+          "firstWord": "把",
+          "referenceMs": 5140,
+          "returnedMs": 5100,
+          "diffMs": -40
+        }
+      ]
+    },
+    {
+      "name": "timing.rate-compare-r3",
+      "status": "INFO",
+      "summary": "4 word boundaries differ between 24000 Hz and 16 kHz",
+      "differences": [
+        {
+          "index": 8,
+          "native": "改 3500-3700",
+          "k16": "改 3500-3800"
+        },
+        {
+          "index": 9,
+          "native": "成 3700-4100",
+          "k16": "成 3800-4100"
+        },
+        {
+          "index": 17,
+          "native": "这 6500-6800",
+          "k16": "这 6500-6700"
+        },
+        {
+          "index": 18,
+          "native": "里。 6800-6900",
+          "k16": "里。 6700-6800"
+        }
+      ]
+    },
+    {
+      "name": "intent.gemini/gemini-3.8-flash.two-colors",
+      "status": "FAIL",
+      "summary": "3 attempt(s) [503:609ms, 503:3920ms, 503:8008ms], total 17050 ms incl. backoff; {\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.\",\n    \"status\": \"UNAVAILABLE\"\n  }\n}\n",
+      "attempts": [
+        {
+          "status": 503,
+          "ms": 609
+        },
+        {
+          "status": 503,
+          "ms": 3920
+        },
+        {
+          "status": 503,
+          "ms": 8008
+        }
+      ],
+      "totalMs": 17050,
+      "output": ""
+    },
+    {
+      "name": "intent.gemini/gemini-3.8-flash.move",
+      "status": "FAIL",
+      "summary": "3 attempt(s) [503:5526ms, 503:5452ms, 429:184ms], total 15678 ms incl. backoff; {\n  \"error\": {\n    \"code\": 429,\n    \"message\": \"You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/do…",
+      "attempts": [
+        {
+          "status": 503,
+          "ms": 5526
+        },
+        {
+          "status": 503,
+          "ms": 5452
+        },
+        {
+          "status": 429,
+          "ms": 184
+        }
+      ],
+      "totalMs": 15678,
+      "output": ""
+    },
+    {
+      "name": "intent.gemini/gemini-3.5-flash.two-colors",
+      "status": "FAIL",
+      "summary": "3 attempt(s) [0:30003ms, 0:30005ms, 0:30005ms], total 94519 ms incl. backoff; timeout after 30000 ms",
+      "attempts": [
+        {
+          "status": 0,
+          "ms": 30003,
+          "error": "timeout after 30000 ms"
+        },
+        {
+          "status": 0,
+          "ms": 30005,
+          "error": "timeout after 30000 ms"
+        },
+        {
+          "status": 0,
+          "ms": 30005,
+          "error": "timeout after 30000 ms"
+        }
+      ],
+      "totalMs": 94519,
+      "output": ""
+    },
+    {
+      "name": "intent.gemini/gemini-3.5-flash.move",
+      "status": "PASS",
+      "summary": "3 attempt(s) [0:30006ms, 0:30006ms, 200:4361ms], total 68885 ms incl. backoff; {\"operations\":[{\"kind\":\"move_to\",\"targetMentionId\":\"m1\",\"destinationMentionId\":\"m2\"}]}",
+      "attempts": [
+        {
+          "status": 0,
+          "ms": 30006,
+          "error": "timeout after 30000 ms"
+        },
+        {
+          "status": 0,
+          "ms": 30006,
+          "error": "timeout after 30000 ms"
+        },
+        {
+          "status": 200,
+          "ms": 4361
+        }
+      ],
+      "totalMs": 68885,
+      "output": {
+        "operations": [
+          {
+            "kind": "move_to",
+            "targetMentionId": "m1",
+            "destinationMentionId": "m2"
+          }
+        ]
+      }
+    },
+    {
+      "name": "intent.gemini/gemini-3.1-flash-lite.two-colors",
+      "status": "PASS",
+      "summary": "1 attempt(s) [200:2453ms], total 2453 ms incl. backoff; {\n  \"operations\": [\n    {\n      \"kind\": \"set_background\",\n      \"targetMentionId\": \"m1\",\n      \"color\": \"red\"\n    },\n    {\n      \"kind\": \"set_background\",\n      \"targetMentionId\": \"m2\",\n      \"color\":…",
+      "attempts": [
+        {
+          "status": 200,
+          "ms": 2453
+        }
+      ],
+      "totalMs": 2453,
+      "output": {
+        "operations": [
+          {
+            "kind": "set_background",
+            "targetMentionId": "m1",
+            "color": "red"
+          },
+          {
+            "kind": "set_background",
+            "targetMentionId": "m2",
+            "color": "blue"
+          }
+        ]
+      }
+    },
+    {
+      "name": "intent.gemini/gemini-3.1-flash-lite.move",
+      "status": "PASS",
+      "summary": "1 attempt(s) [200:27188ms], total 27188 ms incl. backoff; {\"operations\":[{\"kind\":\"move_to\",\"targetMentionId\":\"m1\",\"destinationMentionId\":\"m2\"}]}",
+      "attempts": [
+        {
+          "status": 200,
+          "ms": 27188
+        }
+      ],
+      "totalMs": 27188,
+      "output": {
+        "operations": [
+          {
+            "kind": "move_to",
+            "targetMentionId": "m1",
+            "destinationMentionId": "m2"
+          }
+        ]
+      }
+    },
+    {
+      "name": "intent.openai-compatible/gpt-6.1-sol.two-colors",
+      "status": "PASS",
+      "summary": "1 attempt(s) [200:6038ms], total 6038 ms incl. backoff; {\"operations\":[{\"kind\":\"set_background\",\"targetMentionId\":\"m1\",\"color\":\"red\"},{\"kind\":\"set_background\",\"targetMentionId\":\"m2\",\"color\":\"blue\"}]}",
+      "attempts": [
+        {
+          "status": 200,
+          "ms": 6038
+        }
+      ],
+      "totalMs": 6038,
+      "output": {
+        "operations": [
+          {
+            "kind": "set_background",
+            "targetMentionId": "m1",
+            "color": "red"
+          },
+          {
+            "kind": "set_background",
+            "targetMentionId": "m2",
+            "color": "blue"
+          }
+        ]
+      }
+    },
+    {
+      "name": "intent.openai-compatible/gpt-6.1-sol.move",
+      "status": "PASS",
+      "summary": "1 attempt(s) [200:3448ms], total 3448 ms incl. backoff; {\"operations\":[{\"kind\":\"move_to\",\"targetMentionId\":\"m1\",\"destinationMentionId\":\"m2\"}]}",
+      "attempts": [
+        {
+          "status": 200,
+          "ms": 3448
+        }
+      ],
+      "totalMs": 3448,
+      "output": {
+        "operations": [
+          {
+            "kind": "move_to",
+            "targetMentionId": "m1",
+            "destinationMentionId": "m2"
+          }
+        ]
+      }
+    }
+  ]
+}

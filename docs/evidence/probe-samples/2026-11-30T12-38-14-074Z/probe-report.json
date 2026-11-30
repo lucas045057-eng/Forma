@@ -1,0 +1,204 @@
+{
+  "runId": "2026-11-30T12-38-14-074Z",
+  "probedAt": "2026-11-30T12:38:14.075Z",
+  "mode": "synthetic",
+  "envSource": "..\\..\\apps\\server\\.env",
+  "geminiKeyFrom": "VOICE_COPILOT_MLLM_API_KEY",
+  "checks": [
+    {
+      "name": "env",
+      "status": "PASS",
+      "summary": "all required names present (source ..\\..\\apps\\server\\.env)",
+      "missing": []
+    },
+    {
+      "name": "intent.gemini/gemini-3.8-flash.two-colors",
+      "status": "FAIL",
+      "summary": "3 attempt(s) [429:880ms, 429:269ms, 503:1824ms], total 7501 ms incl. backoff; {\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.\",\n    \"status\": \"UNAVAILABLE\"\n  }\n}\n",
+      "attempts": [
+        {
+          "status": 429,
+          "ms": 880
+        },
+        {
+          "status": 429,
+          "ms": 269
+        },
+        {
+          "status": 503,
+          "ms": 1824
+        }
+      ],
+      "totalMs": 7501,
+      "output": ""
+    },
+    {
+      "name": "intent.gemini/gemini-3.8-flash.move",
+      "status": "FAIL",
+      "summary": "3 attempt(s) [0:30007ms, 429:546ms, 429:193ms], total 35259 ms incl. backoff; {\n  \"error\": {\n    \"code\": 429,\n    \"message\": \"You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/do…",
+      "attempts": [
+        {
+          "status": 0,
+          "ms": 30007,
+          "error": "timeout after 30000 ms"
+        },
+        {
+          "status": 429,
+          "ms": 546
+        },
+        {
+          "status": 429,
+          "ms": 193
+        }
+      ],
+      "totalMs": 35259,
+      "output": ""
+    },
+    {
+      "name": "intent.gemini/gemini-3.5-flash.two-colors",
+      "status": "PASS",
+      "summary": "1 attempt(s) [200:14381ms], total 14381 ms incl. backoff; {\"operations\":[{\"kind\":\"set_background\",\"targetMentionId\":\"m1\",\"color\":\"red\"},{\"kind\":\"set_background\",\"targetMentionId\":\"m2\",\"color\":\"blue\"}]}",
+      "attempts": [
+        {
+          "status": 200,
+          "ms": 14381
+        }
+      ],
+      "totalMs": 14381,
+      "output": {
+        "operations": [
+          {
+            "kind": "set_background",
+            "targetMentionId": "m1",
+            "color": "red"
+          },
+          {
+            "kind": "set_background",
+            "targetMentionId": "m2",
+            "color": "blue"
+          }
+        ]
+      }
+    },
+    {
+      "name": "intent.gemini/gemini-3.5-flash.move",
+      "status": "PASS",
+      "summary": "1 attempt(s) [200:14185ms], total 14185 ms incl. backoff; {\"operations\":[{\"kind\":\"move_to\",\"targetMentionId\":\"m1\",\"destinationMentionId\":\"m2\"}]}",
+      "attempts": [
+        {
+          "status": 200,
+          "ms": 14185
+        }
+      ],
+      "totalMs": 14185,
+      "output": {
+        "operations": [
+          {
+            "kind": "move_to",
+            "targetMentionId": "m1",
+            "destinationMentionId": "m2"
+          }
+        ]
+      }
+    },
+    {
+      "name": "intent.gemini/gemini-3.1-flash-lite.two-colors",
+      "status": "PASS",
+      "summary": "2 attempt(s) [503:1875ms, 200:1302ms], total 4680 ms incl. backoff; {\n  \"operations\": [\n    {\n      \"kind\": \"set_background\",\n      \"targetMentionId\": \"m1\",\n      \"color\": \"red\"\n    },\n    {\n      \"kind\": \"set_background\",\n      \"targetMentionId\": \"m2\",\n      \"color\":…",
+      "attempts": [
+        {
+          "status": 503,
+          "ms": 1875
+        },
+        {
+          "status": 200,
+          "ms": 1302
+        }
+      ],
+      "totalMs": 4680,
+      "output": {
+        "operations": [
+          {
+            "kind": "set_background",
+            "targetMentionId": "m1",
+            "color": "red"
+          },
+          {
+            "kind": "set_background",
+            "targetMentionId": "m2",
+            "color": "blue"
+          }
+        ]
+      }
+    },
+    {
+      "name": "intent.gemini/gemini-3.1-flash-lite.move",
+      "status": "PASS",
+      "summary": "1 attempt(s) [200:1607ms], total 1607 ms incl. backoff; {\"operations\":[{\"kind\":\"move_to\",\"targetMentionId\":\"m1\",\"destinationMentionId\":\"m2\"}]}",
+      "attempts": [
+        {
+          "status": 200,
+          "ms": 1607
+        }
+      ],
+      "totalMs": 1607,
+      "output": {
+        "operations": [
+          {
+            "kind": "move_to",
+            "targetMentionId": "m1",
+            "destinationMentionId": "m2"
+          }
+        ]
+      }
+    },
+    {
+      "name": "intent.openai-compatible/gpt-6.1-sol.two-colors",
+      "status": "PASS",
+      "summary": "1 attempt(s) [200:3328ms], total 3328 ms incl. backoff; {\"operations\":[{\"kind\":\"set_background\",\"targetMentionId\":\"m1\",\"color\":\"red\"},{\"kind\":\"set_background\",\"targetMentionId\":\"m2\",\"color\":\"blue\"}]}",
+      "attempts": [
+        {
+          "status": 200,
+          "ms": 3328
+        }
+      ],
+      "totalMs": 3328,
+      "output": {
+        "operations": [
+          {
+            "kind": "set_background",
+            "targetMentionId": "m1",
+            "color": "red"
+          },
+          {
+            "kind": "set_background",
+            "targetMentionId": "m2",
+            "color": "blue"
+          }
+        ]
+      }
+    },
+    {
+      "name": "intent.openai-compatible/gpt-6.1-sol.move",
+      "status": "PASS",
+      "summary": "1 attempt(s) [200:2000ms], total 2000 ms incl. backoff; {\"operations\":[{\"kind\":\"move_to\",\"targetMentionId\":\"m1\",\"destinationMentionId\":\"m2\"}]}",
+      "attempts": [
+        {
+          "status": 200,
+          "ms": 2000
+        }
+      ],
+      "totalMs": 2000,
+      "output": {
+        "operations": [
+          {
+            "kind": "move_to",
+            "targetMentionId": "m1",
+            "destinationMentionId": "m2"
+          }
+        ]
+      }
+    }
+  ],
+  "only": "intent"
+}

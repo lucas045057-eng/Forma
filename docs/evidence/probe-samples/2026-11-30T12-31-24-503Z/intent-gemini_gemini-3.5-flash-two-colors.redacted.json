@@ -1,0 +1,24 @@
+{
+  "candidate": "gemini/gemini-3.5-flash",
+  "case": "two-colors",
+  "attempts": [
+    {
+      "status": 0,
+      "ms": 30003,
+      "error": "timeout after 30000 ms"
+    },
+    {
+      "status": 0,
+      "ms": 30005,
+      "error": "timeout after 30000 ms"
+    },
+    {
+      "status": 0,
+      "ms": 30005,
+      "error": "timeout after 30000 ms"
+    }
+  ],
+  "totalMs": 94519,
+  "output": "",
+  "error": "timeout after 30000 ms"
+}

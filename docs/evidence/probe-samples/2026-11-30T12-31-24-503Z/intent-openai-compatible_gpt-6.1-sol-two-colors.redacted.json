@@ -1,8 +1,12 @@
 {
-  "model": "gpt-6.1-sol",
-  "host": "xfastapi.ai",
-  "status": 200,
-  "ms": 5646,
-  "attempts": 1,
+  "candidate": "openai-compatible/gpt-6.1-sol",
+  "case": "two-colors",
+  "attempts": [
+    {
+      "status": 200,
+      "ms": 6038
+    }
+  ],
+  "totalMs": 6038,
   "output": "{\"operations\":[{\"kind\":\"set_background\",\"targetMentionId\":\"m1\",\"color\":\"red\"},{\"kind\":\"set_background\",\"targetMentionId\":\"m2\",\"color\":\"blue\"}]}"
 }

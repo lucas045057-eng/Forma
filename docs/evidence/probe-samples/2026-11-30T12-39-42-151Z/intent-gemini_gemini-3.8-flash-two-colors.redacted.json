@@ -1,0 +1,21 @@
+{
+  "candidate": "gemini/gemini-3.8-flash",
+  "case": "two-colors",
+  "attempts": [
+    {
+      "status": 503,
+      "ms": 10128
+    },
+    {
+      "status": 429,
+      "ms": 251
+    },
+    {
+      "status": 503,
+      "ms": 2108
+    }
+  ],
+  "totalMs": 17003,
+  "output": "",
+  "error": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.\",\n    \"status\": \"UNAVAILABLE\"\n  }\n}\n"
+}

@@ -1,7 +1,12 @@
 {
-  "model": "gemini-3.1-flash-lite",
-  "status": 200,
-  "ms": 4603,
-  "attempts": 2,
+  "candidate": "gemini/gemini-3.1-flash-lite",
+  "case": "two-colors",
+  "attempts": [
+    {
+      "status": 200,
+      "ms": 2453
+    }
+  ],
+  "totalMs": 2453,
   "output": "{\n  \"operations\": [\n    {\n      \"kind\": \"set_background\",\n      \"targetMentionId\": \"m1\",\n      \"color\": \"red\"\n    },\n    {\n      \"kind\": \"set_background\",\n      \"targetMentionId\": \"m2\",\n      \"color\": \"blue\"\n    }\n  ]\n}"
 }

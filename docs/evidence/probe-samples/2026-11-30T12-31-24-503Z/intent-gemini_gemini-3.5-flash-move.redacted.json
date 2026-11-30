@@ -1,0 +1,22 @@
+{
+  "candidate": "gemini/gemini-3.5-flash",
+  "case": "move",
+  "attempts": [
+    {
+      "status": 0,
+      "ms": 30006,
+      "error": "timeout after 30000 ms"
+    },
+    {
+      "status": 0,
+      "ms": 30006,
+      "error": "timeout after 30000 ms"
+    },
+    {
+      "status": 200,
+      "ms": 4361
+    }
+  ],
+  "totalMs": 68885,
+  "output": "{\"operations\":[{\"kind\":\"move_to\",\"targetMentionId\":\"m1\",\"destinationMentionId\":\"m2\"}]}"
+}
