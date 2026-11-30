@@ -30,7 +30,8 @@
     "test:e2e:m4:real-speech": "playwright test -c playwright.m4-real-speech.config.ts",
     "probe:point-speak": "node scripts/point-speak/probe.mjs",
     "test:probe:point-speak": "node scripts/point-speak/probe-offline-check.mjs",
-    "check:browser-audio:point-speak": "node scripts/point-speak/browser-audio-check/run.mjs"
+    "check:browser-audio:point-speak": "node scripts/point-speak/browser-audio-check/run.mjs",
+    "check:pointer-reflow:point-speak": "node scripts/point-speak/pointer-reflow-check/run.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.0",

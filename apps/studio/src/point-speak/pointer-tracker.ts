@@ -132,10 +132,13 @@ export interface PointerTrackerHandle {
 }
 
 /**
- * Wires a canvas container to a PointerHistory. Layout samples are taken on container resize, window resize/scroll,
- * and — while the pointer is inside the canvas — whenever the canvas rectangle or the scene version changes between
- * animation frames, so a canvas that only moves (e.g. a panel opening above it) or a scene edit under a stationary
- * pointer is re-hit-tested without relying on the caller.
+ * Wires a canvas container to a PointerHistory.
+ * The pointer's viewport position is followed across the whole page, so layout changes are handled even when the
+ * pointer does not move: a canvas that moves away from, or back under, a stationary pointer (the browser may fire
+ * no pointer event at all), a canvas that only shifts (e.g. a panel opening above it), or a scene edit under it.
+ * While the pointer is on the page, a per-frame watcher compares the canvas rectangle and the scene version and
+ * re-samples on change; container/window resize, any scroll (captured once at the window) and `relayout()` do too.
+ * Outside the canvas nothing is recorded once the history already says "outside".
  */
 export function attachPointerTracker(container: HTMLElement, options: TrackerOptions): PointerTrackerHandle {
   const elementAt = (target: Element | null) => {
@@ -143,59 +146,67 @@ export function attachPointerTracker(container: HTMLElement, options: TrackerOpt
     return hit && container.contains(hit) ? hit.getAttribute('data-el-id') : null;
   };
   const recorder = new PointerRecorder(options.history);
-  // Last viewport position of the pointer while it is inside the canvas (null after leaving).
-  let lastClient: { x: number; y: number } | null = null;
+  // Last viewport position of the pointer anywhere on the page (null once it has left the document).
+  let pagePointer: { x: number; y: number } | null = null;
+  // Whether the newest recorded sample places the pointer inside the canvas.
+  let inside = false;
   let hovered: string | null = null;
   const setHover = (id: string | null) => { if (id !== hovered) { hovered = id; options.onHover?.(id); } };
+  const toCanvas = (x: number, y: number, rect: DOMRect) => ({ x: x - rect.left + container.scrollLeft, y: y - rect.top + container.scrollTop });
   const locate = () => {
-    if (!lastClient) return null;
+    if (!pagePointer) return null;
     const rect = container.getBoundingClientRect();
-    if (lastClient.x < rect.left || lastClient.x >= rect.right || lastClient.y < rect.top || lastClient.y >= rect.bottom) return null;
-    return {
-      point: { x: lastClient.x - rect.left + container.scrollLeft, y: lastClient.y - rect.top + container.scrollTop },
-      elementId: elementAt(document.elementFromPoint(lastClient.x, lastClient.y)),
-    };
+    const { x, y } = pagePointer;
+    if (x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom) return null;
+    return { point: toCanvas(x, y, rect), elementId: elementAt(document.elementFromPoint(x, y)) };
   };
   let observed = { key: '', version: options.sceneVersion() };
   const rectKey = () => { const r = container.getBoundingClientRect(); return `${r.left},${r.top},${r.width},${r.height},${container.scrollLeft},${container.scrollTop}`; };
   const relayout = () => {
     observed = { key: rectKey(), version: options.sceneVersion() };
     const here = locate();
-    recorder.layout(performance.now(), observed.version, () => here);
-    if (!here) lastClient = null;
     setHover(here?.elementId ?? null);
+    if (!here && !inside) return;
+    recorder.layout(performance.now(), observed.version, () => here);
+    inside = here !== null;
   };
   let flushFrame = 0;
   const flush = () => { flushFrame = 0; recorder.flush(); };
-  // Layout watcher: one rect read per frame, only while the pointer is inside the canvas.
   let watchFrame = 0;
   const watch = () => {
     watchFrame = 0;
-    if (!lastClient) return;
+    if (!pagePointer) return;
     if (rectKey() !== observed.key || options.sceneVersion() !== observed.version) relayout();
-    if (lastClient) watchFrame = requestAnimationFrame(watch);
+    watchFrame = requestAnimationFrame(watch);
   };
-  const move = (e: PointerEvent) => {
+  const startWatch = () => { if (!watchFrame) { observed.key ||= rectKey(); watchFrame = requestAnimationFrame(watch); } };
+  const record = (e: PointerEvent, elementId: string | null) => {
     const rect = container.getBoundingClientRect();
-    const elementId = elementAt(e.target instanceof Element ? e.target : null);
     setHover(elementId);
-    lastClient = { x: e.clientX, y: e.clientY };
+    pagePointer = { x: e.clientX, y: e.clientY };
     observed = { key: rectKey(), version: options.sceneVersion() };
-    const point = { x: e.clientX - rect.left + container.scrollLeft, y: e.clientY - rect.top + container.scrollTop };
-    if (recorder.pointer({ timeMs: e.timeStamp, point, elementId }, observed.version) && !flushFrame) flushFrame = requestAnimationFrame(flush);
-    if (!watchFrame) watchFrame = requestAnimationFrame(watch);
+    inside = true;
+    if (recorder.pointer({ timeMs: e.timeStamp, point: toCanvas(e.clientX, e.clientY, rect), elementId }, observed.version) && !flushFrame) flushFrame = requestAnimationFrame(flush);
+    startWatch();
   };
+  const move = (e: PointerEvent) => record(e, elementAt(e.target instanceof Element ? e.target : null));
+  // pointerenter targets the container itself: hit-test the viewport position to find the element.
+  const enter = (e: PointerEvent) => record(e, elementAt(document.elementFromPoint(e.clientX, e.clientY)));
   const leave = (e: PointerEvent) => {
     setHover(null);
-    lastClient = null;
+    inside = false;
     recorder.leave(e.timeStamp, options.sceneVersion());
   };
+  const pageMove = (e: PointerEvent) => { pagePointer = { x: e.clientX, y: e.clientY }; startWatch(); };
+  const pageLeave = () => { pagePointer = null; };
   const onLayout = () => relayout();
   const resize = new ResizeObserver(onLayout);
   container.addEventListener('pointermove', move);
   container.addEventListener('pointerdown', move);
+  container.addEventListener('pointerenter', enter);
   container.addEventListener('pointerleave', leave);
-  container.addEventListener('scroll', onLayout, { passive: true });
+  window.addEventListener('pointermove', pageMove, { passive: true, capture: true });
+  document.documentElement.addEventListener('pointerleave', pageLeave);
   window.addEventListener('resize', onLayout);
   window.addEventListener('scroll', onLayout, { passive: true, capture: true });
   resize.observe(container);
@@ -204,13 +215,16 @@ export function attachPointerTracker(container: HTMLElement, options: TrackerOpt
     dispose() {
       container.removeEventListener('pointermove', move);
       container.removeEventListener('pointerdown', move);
+      container.removeEventListener('pointerenter', enter);
       container.removeEventListener('pointerleave', leave);
-      container.removeEventListener('scroll', onLayout);
+      window.removeEventListener('pointermove', pageMove, { capture: true });
+      document.documentElement.removeEventListener('pointerleave', pageLeave);
       window.removeEventListener('resize', onLayout);
       window.removeEventListener('scroll', onLayout, { capture: true });
       resize.disconnect();
       if (flushFrame) cancelAnimationFrame(flushFrame);
       if (watchFrame) cancelAnimationFrame(watchFrame);
+      pagePointer = null;
     },
   };
 }
