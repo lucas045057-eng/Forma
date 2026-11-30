@@ -106,6 +106,12 @@ describe('resolveMentions', () => {
     expect(second.alternatives).toContainEqual({ kind: 'element', elementId: 'btn-buy' });
   });
 
+  it('targeted re-check: agreeing onset-window and history evidence still resolves', () => {
+    // B passed briefly long before; dwell on A 500–1490, then the pointer leaves the canvas. Onset 1500 ± 100.
+    const h = track([[0, null], [200, 'btn-save'], [220, null], [500, 'btn-buy'], [1490, 'leave']]);
+    expect(resolveMentions([mention(1, 'ENTITY', 1500, 100)], h, scene, lookback)[0]).toMatchObject({ status: 'resolved', target: { elementId: 'btn-buy' } });
+  });
+
   it('review r2: a near-uniform fly-over (79/79/81 ms) does not resolve to the one just over the dwell threshold', () => {
     const h = track([[0, null], [1000, 'btn-buy'], [1079, 'btn-save'], [1158, 'btn-gift'], [1239, null]]);
     expect(resolveMentions([mention(1, 'ENTITY', 1500)], h, scene, lookback)[0].status).toBe('ambiguous');

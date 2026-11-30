@@ -118,11 +118,14 @@ function resolveEntity(m: Mention, t: number, u: number, samples: readonly Point
 
   if (recent.length === 0) return { mentionId: m.id, status: 'unresolved', alternatives: [], evidenceSeqs: lookSeqs, reason: `no element at the onset or within the ${config.lookbackMs} ms lookback` };
   if (recent.length === 1) return resolved(recent[0][0], recent[0][1], `${recent[0][0]} is the only element touched`);
-  if (inWindow.size > 0) return conflict('the onset window and the earlier history point at different elements');
-  // History only: one element must clearly dominate (≥ minDwell and more than twice the runner-up).
+  // History pick: one element must clearly dominate (≥ minDwell and more than twice the runner-up).
   const [top, second] = recent;
-  if (top[1] >= config.minDwellMs && second[1] * 2 < top[1]) return resolved(top[0], top[1], `${top[0]} dwelt ${Math.round(top[1])} ms vs ${second[0]} ${Math.round(second[1])} ms`);
-  return conflict('no element clearly dominates');
+  const historyPick = top[1] >= config.minDwellMs && second[1] * 2 < top[1] ? top[0] : null;
+  const dominance = `${top[0]} dwelt ${Math.round(top[1])} ms vs ${second[0]} ${Math.round(second[1])} ms`;
+  if (inWindow.size === 0) return historyPick ? resolved(top[0], top[1], dominance) : conflict('no element clearly dominates');
+  // The onset window holds exactly one element and the history clearly favours the same one: the evidence agrees.
+  if (inWindow.size === 1 && historyPick !== null && inWindow.has(historyPick)) return resolved(historyPick, top[1], `onset window and history agree (${dominance})`);
+  return conflict(inWindow.size > 1 ? 'the onset window spans several elements' : 'the onset window and the earlier history point at different elements');
 }
 
 function resolveLocation(m: Mention, t: number, u: number, samples: readonly PointerSample[], config: ResolveConfig): Binding {
