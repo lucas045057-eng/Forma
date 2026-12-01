@@ -18,7 +18,8 @@ const tone = (elementId: string) => ELEMENT_TONE[labelOf(elementId)] ?? '#71717a
 
 export function AlignmentTimeline({ model }: { model: TimelineModel }) {
   const span = Math.max(model.toMs - model.fromMs, 1);
-  const x = (t: number) => X0 + ((t - model.fromMs) / span) * (X1 - X0);
+  // Clamped: an onset window may reach past a turn that ended inside it; it is pinned to the axis edge.
+  const x = (t: number) => X0 + (Math.min(Math.max(t - model.fromMs, 0), span) / span) * (X1 - X0);
   const ms = (t: number) => `${Math.round(t - model.fromMs)} ms`;
   return (
     <figure className="ps-timeline">

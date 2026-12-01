@@ -76,7 +76,7 @@ export function buildTimeline(input: {
   const firstMs = Math.min(...mentions.map(m => m.onsetMs - m.uncertaintyMs));
   const lastMs = Math.max(...mentions.map(m => m.onsetMs + m.uncertaintyMs));
   const fromMs = Math.max(firstMs - LOOKBACK_SPAN_MS, input.window?.from ?? -Infinity);
-  const toMs = input.window ? Math.max(lastMs, Math.min(input.window.to, lastMs + TAIL_MAX_MS)) : lastMs + PAD_MS;
+  const toMs = input.window ? Math.max(fromMs + 1, Math.min(input.window.to, lastMs + TAIL_MAX_MS)) : lastMs + PAD_MS;
   const stays = pointerStays(samples, fromMs, toMs);
 
   const bindings = new Map<string, Binding>((input.plan?.bindings ?? []).map(b => [b.mentionId, b]));
@@ -93,8 +93,8 @@ export function buildTimeline(input: {
         links.push({ mentionId: m.id, onsetMs: m.onsetMs, atMs: m.onsetMs, target: { kind: 'location' }, atOnset: true });
         continue;
       }
-      const spans = samples.flatMap((s, i) => (evidence.has(s.seq) && samePoint(s.point, point)
-        ? [{ fromMs: s.timeMs, toMs: Math.min(i + 1 < samples.length ? samples[i + 1].timeMs : toMs, toMs) }] : []));
+      // A location is the cited sample itself: land on its own time, not where the pointer moved on to.
+      const spans = samples.flatMap(s => (evidence.has(s.seq) && samePoint(s.point, point) ? [{ fromMs: s.timeMs, toMs: s.timeMs }] : []));
       const atMs = evidenceTime(spans, m.onsetMs);
       if (atMs !== null) links.push({ mentionId: m.id, onsetMs: m.onsetMs, atMs, target: { kind: 'location' }, atOnset: false });
       continue;

@@ -42,13 +42,17 @@ describe('alignment timeline model (display only)', () => {
   it('review r1: a location link is solid only when the onset point is the bound point', () => {
     const pointer: PointerSample[] = [{ ...sample(1, 0, null), point: { x: 0, y: 0 } }, { ...sample(2, 800, null), point: { x: 10, y: 0 } }];
     const build = (point: { x: number; y: number }, evidence: number[]) => buildTimeline({ mentions: [mention(1, 1000, 'LOCATION')], plan: { bindings: [resolvedAt(1, point, evidence)] }, pointer, sceneVersion: 2, window: { from: -4000, to: 1300 } })!;
-    expect(build({ x: 0, y: 0 }, [1]).links).toEqual([{ mentionId: 't1:m1', onsetMs: 1000, atMs: 800, target: { kind: 'location' }, atOnset: false }]);
+    expect(build({ x: 0, y: 0 }, [1]).links).toEqual([{ mentionId: 't1:m1', onsetMs: 1000, atMs: 0, target: { kind: 'location' }, atOnset: false }]);
     expect(build({ x: 10, y: 0 }, [2]).links[0]).toMatchObject({ atMs: 1000, atOnset: true });
   });
 
   it('review r1: the right edge never runs past the recorded turn', () => {
     const model = buildTimeline({ mentions: [{ ...mention(1, 1000), uncertaintyMs: 20 }], plan: null, pointer: [sample(1, 0, 'btn-buy')], sceneVersion: 2, window: { from: -4000, to: 1100 } })!;
     expect(model.toMs).toBe(1100);
+    // review r2: also when the turn ends inside the last onset's uncertainty window.
+    const early = buildTimeline({ mentions: [{ ...mention(1, 1000), uncertaintyMs: 20 }], plan: null, pointer: [sample(1, 0, 'btn-buy')], sceneVersion: 2, window: { from: -4000, to: 1010 } })!;
+    expect(early.toMs).toBe(1010);
+    expect(early.stays.at(-1)?.toMs).toBe(1010);
     expect(model.stays.at(-1)?.toMs).toBe(1100);
   });
 
