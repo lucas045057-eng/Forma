@@ -101,6 +101,8 @@ button { font-family: inherit; }
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 1px 2px rgba(24, 24, 27, 0.25), 0 4px 10px -4px rgba(24, 24, 27, 0.35);
 }
 .ps-btn-primary:hover:not(:disabled) { background: #27272a; border-color: #27272a; }
+.ps-btn.is-active { background: #eef2ff; border-color: #a5b4fc; color: #3730a3; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7); }
+.ps-btn.is-active:hover:not(:disabled) { background: #e0e7ff; border-color: #818cf8; }
 .ps-btn-sm { height: 30px; padding: 0 11px; font-size: 12px; border-radius: 8px; }
 .ps-btn kbd {
   font: 500 11px/1 var(--ps-mono); padding: 3px 5px; border-radius: 5px; color: var(--ps-text-3);

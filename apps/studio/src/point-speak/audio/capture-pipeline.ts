@@ -3,7 +3,7 @@
 // coordinator cancels a turn whose audio straddles the gap. Used by the trial page and the browser harness.
 import { PcmRingBuffer } from './ring-buffer.ts';
 import { ClockMapper } from './clock-map.ts';
-import { DEFAULT_VAD_CONFIG, EnergyVad, type VadConfig, type VadEvent } from './vad.ts';
+import { DEFAULT_VAD_CONFIG, EnergyVad, measureNoiseP95Db, type VadConfig, type VadEvent } from './vad.ts';
 
 export type EpochChangeEvent = { type: 'epoch-change'; fromEpochId: string; epochId: string; reason: string; atFrame: number };
 export type PipelineEvent = (VadEvent & { epochId: string }) | EpochChangeEvent;
@@ -31,6 +31,20 @@ export class CapturePipeline {
   get lastVoicedFrame(): number { return this.vad.lastVoicedFrame; }
   /** The VAD of the current epoch is still seeding its noise floor (speech-start may arrive up to that window late). */
   get calibrating(): boolean { return this.vad.calibrating; }
+  get noiseDb(): number { return this.vad.currentNoiseDb; }
+
+  finishCalibration(): void { this.vad.finishCalibration(); }
+  endUtterance(): void { this.vad.endUtterance(); }
+
+  /** Measures the 95th-percentile 10 ms frame dBFS over `[from, to)` for closed-loop no-speech floor adaptation. */
+  measureRangeP95Db(from: number, to: number): number | null {
+    const slice = this.read(from, to);
+    return slice ? measureNoiseP95Db(slice.samples, this.sampleRate, this.vadConfig.frameMs) : null;
+  }
+
+  raiseNoiseFloor(noiseP95Db: number): void {
+    this.vad.raiseNoiseFloor(noiseP95Db);
+  }
 
   /** Feeds one capture block. Returns VAD events tagged with the epoch they belong to, plus any epoch change. */
   push(samples: Float32Array, startFrame: number): PipelineEvent[] {

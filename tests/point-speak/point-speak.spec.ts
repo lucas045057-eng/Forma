@@ -22,7 +22,10 @@ const shim = {
       },
     };
   },
-  async createMicrophoneAudioTrack() {
+  async createMicrophoneAudioTrack(cfg) {
+    if (!cfg || cfg.AEC !== true || cfg.ANS !== true || cfg.AGC !== true) {
+      throw new Error('Expected AEC/ANS/AGC all enabled on microphone track');
+    }
     const real = await navigator.mediaDevices.getUserMedia({ audio: true });
     const ctx = new AudioContext();
     await ctx.resume();
@@ -316,5 +319,32 @@ test.describe('边说边指 production build E2E (synthetic)', () => {
     const parsed = JSON.parse(readFileSync(downloadPath!, 'utf8'));
     expect(parsed.mode).toBe('synthetic');
     expect(parsed.alignment).toBeNull();
+  });
+
+  test('push-to-talk mode (按键说话): continuous mic noise never steals the turn until Space starts and seals it', async ({ page }) => {
+    await installAgoraShim(page);
+    await setScenario(page, { transcript: '这个改成红色', offsetsMs: [250] });
+    await page.goto('/');
+
+    const modeBtn = page.getByTestId('input-mode');
+    await modeBtn.click();
+    await expect(modeBtn).toHaveAttribute('aria-pressed', 'true');
+
+    await page.getByTestId('start').click();
+    await expect(page.getByTestId('connection')).toContainText('已连接');
+
+    // Continuous 0.25 oscillator signal is blasting, yet manual mode never enters capturing on its own.
+    await page.waitForTimeout(700);
+    await expect(page.getByTestId('status')).toContainText('按键模式');
+
+    await hoverElement(page, 'btn-buy');
+    await page.keyboard.press('Space');
+    await expect(page.getByTestId('status')).toContainText('正在录这一句');
+    await page.waitForTimeout(350);
+
+    await page.keyboard.press('Space');
+    await expect(page.getByTestId('receipt')).toContainText('已修改');
+    await expect(page.locator('[data-el-id="btn-buy"]')).toHaveCSS('background-color', 'rgb(214, 69, 65)');
+    await expect(page.getByTestId('status')).toContainText('按键模式');
   });
 });

@@ -406,4 +406,113 @@ describe('no-speech turns (VAD triggered by noise, live turn-2 / turn-34)', () =
     expect(view.last).toMatchObject({ outcome: 'unresolved', terminal: 'no speech detected (words-beyond-clip)' });
     expect(view.last?.alignment?.rawTranscript).toBe('是位于美国地区。');
   });
+
+  it('raises the VAD floor after a no-speech clip so repeated AC bursts stop hogging the mic, while a louder command still applies', async () => {
+    const h = harness(async req => {
+      if (h.calls.requests.length === 1) {
+        const plan = { ...compileEditPlan({ parserSource: 'deterministic-rule', operations: [] }, [], req.scene, { turnId: req.turnId, revision: req.revision }), issues: ['no speech detected (empty-transcript)'] };
+        const base = twoColours(req, 'ready');
+        return { ...base, plan, rawTranscript: '', normalizedTranscript: '', mentions: [], diagnostics: { ...base.diagnostics, noSpeech: 'empty-transcript' } };
+      }
+      return twoColours(req, 'ready');
+    });
+    const engine = new PointSpeakEngine(h.deps);
+    await engine.start();
+    // First −38 dBFS burst triggers once and is confirmed no-speech by the server.
+    await h.feed([[0.4, 0], [0.6, 0.018], [1.2, 0]]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(h.calls.requests).toHaveLength(1);
+    expect(engine.getView().turn.phase).toBe('listening');
+
+    // Subsequent identical −38 dBFS bursts no longer trigger speech-start or steal the turn slot.
+    await h.feed([[0.6, 0.018], [1.2, 0], [0.6, 0.018], [1.2, 0]]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(h.calls.requests).toHaveLength(1);
+    expect(engine.getView().turn.phase).toBe('listening');
+
+    // A louder command (−21 dBFS) starts cleanly and edits the scene.
+    await h.feed([[0.8, 0.12], [1.2, 0]]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(h.calls.requests).toHaveLength(2);
+    expect(engine.getView().scene.current.version).toBe(INITIAL_SCENE.version + 1);
+  });
+
+  it('elevates the VAD floor when rapid-burst noise hits the 12 s maxTurnMs timeout in auto mode, breaking the loop', async () => {
+    const h = harness(async req => twoColours(req, 'ready'));
+    const engine = new PointSpeakEngine(h.deps);
+    await engine.start();
+    // 0.35 s ON / 0.40 s OFF (< 1.0 s silence) holds auto capture open to maxTurnMs (12 s).
+    const cycle: Array<[number, number]> = [[0.35, 0.018], [0.40, 0]];
+    await h.feed([[0.4, 0], ...Array.from({ length: 17 }, () => cycle).flat()]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(engine.getView().turn.phase).toBe('listening');
+    expect(h.calls.requests).toHaveLength(0);
+
+    // Continued rapid bursts after the timeout no longer open a second 12 s turn.
+    await h.feed(Array.from({ length: 5 }, () => cycle).flat());
+    expect(engine.getView().turn.phase).toBe('listening');
+
+    // Real user command above the elevated floor still succeeds.
+    await h.feed([[0.8, 0.12], [1.2, 0]]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(h.calls.requests).toHaveLength(1);
+    expect(engine.getView().scene.current.version).toBe(INITIAL_SCENE.version + 1);
+  });
+});
+
+describe('manual push/tap-to-talk mode (按键说话)', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('cancels an active auto noise capture on switch to manual and never auto-triggers on loud ambient noise', async () => {
+    const h = harness(async req => twoColours(req, 'ready'));
+    const engine = new PointSpeakEngine(h.deps);
+    await engine.start();
+    await h.feed([[0.4, 0], [0.4, 0.05]]);
+    expect(engine.getView().turn.phase).toBe('capturing');
+
+    engine.setInputMode('manual');
+    expect(engine.getView()).toMatchObject({ inputMode: 'manual', receipt: '', turn: { phase: 'listening' } });
+
+    // Loud −19 dBFS background noise in manual mode starts zero turns.
+    await h.feed([[3.0, 0.16]]);
+    expect(engine.getView().turn.phase).toBe('listening');
+    expect(h.calls.requests).toHaveLength(0);
+  });
+
+  it('keeps mid-sentence pauses > 1.2 s until sealManually, handles instant double-tap, and switches cleanly back to auto', async () => {
+    const h = harness(async req => twoColours(req, 'ready'));
+    const engine = new PointSpeakEngine(h.deps);
+    engine.setInputMode('manual');
+    await engine.start();
+
+    engine.startManualTurn();
+    expect(engine.getView().turn.phase).toBe('capturing');
+    // 1.5 s silent pause mid-sentence while moving the cursor must not auto-seal in manual mode.
+    await h.feed([[0.4, 0.2], [1.5, 0], [0.4, 0.2]]);
+    expect(engine.getView().turn.phase).toBe('capturing');
+    expect(h.calls.requests).toHaveLength(0);
+
+    engine.sealManually();
+    await h.feed([[0.2, 0]]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(h.calls.requests).toHaveLength(1);
+    expect(engine.getView().scene.current.version).toBe(1);
+
+    // Instant double-tap before the next render block arrives seals cleanly instead of getting stuck in capturing.
+    engine.startManualTurn();
+    engine.sealManually();
+    expect(engine.getView().turn.phase).toBe('processing');
+    await h.feed([[0.2, 0.2]]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(h.calls.requests).toHaveLength(2);
+    expect(engine.getView().scene.current.version).toBe(2);
+
+    // Switching back to auto resets utterance state so the very next utterance triggers speech-start.
+    engine.setInputMode('auto');
+    await h.feed([[0.2, 0], [0.8, 0.3], [1.1, 0]]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(h.calls.requests).toHaveLength(3);
+    expect(engine.getView().scene.current.version).toBe(3);
+  });
 });

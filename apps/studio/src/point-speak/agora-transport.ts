@@ -33,7 +33,7 @@ export async function startRtc(session: SessionInfo, onState: (state: RtcState, 
   signal?.addEventListener('abort', onAbort, { once: true });
   try {
     onState('connecting');
-    mic = await AgoraRTC.createMicrophoneAudioTrack({ AEC: true, ANS: false, AGC: true });
+    mic = await AgoraRTC.createMicrophoneAudioTrack({ AEC: true, ANS: true, AGC: true });
     if (aborted()) throw cancelled();
     await client.join(session.appId, session.channel, session.rtcToken, session.uid);
     if (aborted()) throw cancelled();
