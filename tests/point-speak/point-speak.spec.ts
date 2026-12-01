@@ -29,17 +29,25 @@ const shim = {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     const dest = ctx.createMediaStreamDestination();
-    osc.frequency.value = 220;
+    // Voice-like: the pitch glides 120–220 Hz at 4 Hz (the VAD ignores a constant tone as machine hum).
+    osc.frequency.value = 170;
+    const lfo = ctx.createOscillator();
+    const lfoDepth = ctx.createGain();
+    lfo.frequency.value = 4;
+    lfoDepth.gain.value = 50;
+    lfo.connect(lfoDepth);
+    lfoDepth.connect(osc.frequency);
     gain.gain.setValueAtTime(0.0, ctx.currentTime);
     gain.gain.setValueAtTime(0.25, ctx.currentTime + 0.08);
     osc.connect(gain);
     gain.connect(dest);
     osc.start();
+    lfo.start();
     const track = dest.stream.getAudioTracks()[0];
     return {
       getMediaStreamTrack() { return track; },
       close() {
-        try { osc.stop(); } catch {}
+        try { osc.stop(); lfo.stop(); } catch {}
         void ctx.close().catch(() => undefined);
         real.getTracks().forEach(t => t.stop());
         dest.stream.getTracks().forEach(t => t.stop());

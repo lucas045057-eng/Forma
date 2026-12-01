@@ -138,7 +138,11 @@ export interface AlignmentResponse {
   mentions: Mention[];
   audioClock: AudioClockMap | null;
   provider: { routeMode: 'agora-led' | 'local-16k-sidecar'; timingProvider: string; timingModel: string; intentParser: string };
-  diagnostics: { timingRequestMs: number; intentRequestMs: number; configVersion: string; warnings: string[]; redactedProviderEvents: unknown[] };
+  diagnostics: {
+    timingRequestMs: number; intentRequestMs: number; configVersion: string; warnings: string[]; redactedProviderEvents: unknown[];
+    /** Set when the clip carried no usable speech (VAD triggered by noise): the client ends the turn silently. */
+    noSpeech?: 'empty-transcript' | 'words-beyond-clip';
+  };
 }
 
 // ---------------------------------------------------------------------------------------------

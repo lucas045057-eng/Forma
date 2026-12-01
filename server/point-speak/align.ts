@@ -16,11 +16,12 @@ import {
   offsetToPageTimeMs,
   providerWordsToSpans,
   resolveMentions,
+  type ProviderWord,
   type ResolveConfig,
 } from '@spatial/shared/point-speak';
 import { collectEnvSecrets, missingNames, type PointSpeakEnv } from './env.ts';
 import { checkOrigin, jsonResponse, readJsonBody, ServerHttpError } from './http.ts';
-import { resolveTurnIntent, type IntentFallback } from './intent.ts';
+import { resolveTurnIntent, type IntentFallback, type IntentResolution } from './intent.ts';
 import { createRedactor } from './redact.ts';
 import { verifySessionToken } from './session.ts';
 import { createTimingProvider, type TimingProvider } from './timing-provider.ts';
@@ -32,6 +33,19 @@ export interface AlignDeps {
   intentFallback?: IntentFallback;
   now?: () => number;
   resolveConfig?: Partial<ResolveConfig>;
+}
+
+export type NoSpeechReason = 'empty-transcript' | 'words-beyond-clip';
+
+/**
+ * Why a clip carried no usable speech, or null. Live trials (VAD triggered by an air-conditioner hum): the provider
+ * returned an empty transcript, or a fluent sentence whose every word started after the end of the 2.6 s clip — a
+ * hallucination, since no word can start after the audio ends. Untimed words leave the clip judged as speech.
+ */
+export function noSpeechReason(normalizedTranscript: string, words: readonly ProviderWord[], clipMs: number): NoSpeechReason | null {
+  if (!normalizedTranscript.trim()) return 'empty-transcript';
+  const allBeyond = words.length > 0 && words.every(w => w.startOffsetMs != null && w.startOffsetMs >= clipMs);
+  return allBeyond ? 'words-beyond-clip' : null;
 }
 
 export async function runAlignAndEdit(req: Request, deps: AlignDeps): Promise<Response> {
@@ -90,7 +104,9 @@ export async function runAlignAndEdit(req: Request, deps: AlignDeps): Promise<Re
       const { knownMs, unknownParts } = clockUncertaintyMs(meta);
       const clockWarnings = unknownParts.length > 0 ? [`音频时钟存在未标定误差项：${unknownParts.join(', ')}`] : [];
 
-      const mentions = extractMentions(timing.normalizedTranscript, spans, {
+      // A clip without usable speech (VAD triggered by noise) is never parsed: a hallucinated 「这个…」 must not edit.
+      const noSpeech = noSpeechReason(timing.normalizedTranscript, timing.words, (meta.encodedSampleCount / meta.encodedSampleRate) * 1000);
+      const mentions = noSpeech ? [] : extractMentions(timing.normalizedTranscript, spans, {
         turnId,
         revision,
         quantumMs: timing.quantumMs,
@@ -98,24 +114,21 @@ export async function runAlignAndEdit(req: Request, deps: AlignDeps): Promise<Re
         toPageTime: offsetMs => offsetToPageTimeMs(meta, offsetMs),
       });
 
-      const intentRes = await resolveTurnIntent(
-        timing.normalizedTranscript,
-        mentions,
-        deps.env,
-        redactor,
-        signal,
-        deps.intentFallback,
-      );
+      const intentRes: IntentResolution = noSpeech
+        ? { intent: { operations: [], parserSource: 'deterministic-rule' }, parser: 'skipped(no-speech)', requestMs: 0, warnings: [], redactedEvents: [] }
+        : await resolveTurnIntent(timing.normalizedTranscript, mentions, deps.env, redactor, signal, deps.intentFallback);
 
       const resolveConfig: ResolveConfig = { ...DEFAULT_RESOLVE_CONFIG, ...deps.resolveConfig, configVersion };
       const bindings = resolveMentions(mentions, pointer, scene, resolveConfig);
-      const plan = compileEditPlan(intentRes.intent, bindings, scene, { turnId, revision });
+      const compiled = compileEditPlan(intentRes.intent, bindings, scene, { turnId, revision });
+      const plan = noSpeech ? { ...compiled, issues: [`no speech detected (${noSpeech})`] } : compiled;
 
       const warnings = [
         ...timing.warnings,
         ...spanWarnings,
         ...clockWarnings,
         ...intentRes.warnings,
+        ...(noSpeech ? [`未检测到有效语音（${noSpeech === 'empty-transcript' ? '转写为空' : '所有词的起始时间都超出录音长度，疑似转写幻觉'}），本轮已忽略`] : []),
       ].map(w => tokenRedactor.redactString(w));
 
       const response: AlignmentResponse = {
@@ -136,6 +149,7 @@ export async function runAlignAndEdit(req: Request, deps: AlignDeps): Promise<Re
           intentRequestMs: intentRes.requestMs,
           configVersion,
           warnings,
+          ...(noSpeech ? { noSpeech } : {}),
           redactedProviderEvents: [
             ...timing.redactedEvents,
             ...intentRes.redactedEvents,

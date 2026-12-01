@@ -140,15 +140,37 @@ describe('clock mapping', () => {
 
 describe('EnergyVad', () => {
   const rate = 16000;
-  const run = (parts: Array<[number, number]>, humAmp = 0, overrides: Partial<typeof DEFAULT_VAD_CONFIG> = {}) => {
-    // [seconds, amplitude]; low-level noise everywhere, plus an optional steady 100 Hz hum from the very start
+  /**
+   * Air-conditioner-like background modelled on live turn-34: bursts of a ~246 Hz tone with harmonics, wandering ±2 %,
+   * rising and falling over ~50 ms (as measured), between quieter stretches 22 dB down.
+   */
+  const aircon = (amp: number, onS = 0.35, offS = 0.4, from = 0) => {
+    let phase = 0;
+    return (t: number) => {
+      if (t < from) return 0;
+      phase += (2 * Math.PI * 246 * (1 + 0.02 * Math.sin(2 * Math.PI * 0.5 * t))) / rate;
+      const c = (t - from) % (onS + offS);
+      const ramp = (x: number) => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, x / 0.05)));
+      const env = 1 / 12 + (11 / 12) * Math.min(ramp(c), ramp(onS - c)) * Math.min(1, (t - from) / 0.05);
+      return amp * env * (Math.sin(phase) + 0.5 * Math.sin(2 * phase) + 0.3 * Math.sin(3 * phase)) / 1.2;
+    };
+  };
+  const run = (parts: Array<[number, number]>, humAmp = 0, overrides: Partial<typeof DEFAULT_VAD_CONFIG> = {}, background?: (t: number) => number) => {
+    // [seconds, amplitude] of a voice-like tone whose pitch glides 120–220 Hz (speech never holds one pitch);
+    // low-level noise everywhere, an optional steady 100 Hz hum from the very start, and an optional background.
     let frame = 0;
+    let voicePhase = 0;
     const vad = new EnergyVad({ ...DEFAULT_VAD_CONFIG, ...overrides, sampleRate: rate });
     const events: VadEvent[] = [];
     let seed = 1;
     for (const [seconds, amp] of parts) {
       const n = Math.round(rate * seconds);
-      const block = Float32Array.from({ length: n }, (_, i) => amp * Math.sin((2 * Math.PI * 220 * (frame + i)) / rate) + humAmp * Math.sin((2 * Math.PI * 100 * (frame + i)) / rate) + 0.0005 * (((seed = (seed * 16807) % 2147483647) / 2147483647) - 0.5));
+      const block = Float32Array.from({ length: n }, (_, i) => {
+        const t = (frame + i) / rate;
+        voicePhase += (2 * Math.PI * (170 + 50 * Math.sin(2 * Math.PI * 4 * t))) / rate;
+        return amp * Math.sin(voicePhase) + humAmp * Math.sin(2 * Math.PI * 100 * t) + (background?.(t) ?? 0)
+          + 0.0005 * (((seed = (seed * 16807) % 2147483647) / 2147483647) - 0.5);
+      });
       // feed in odd-sized chunks to exercise block stitching
       for (let i = 0; i < n; i += 997) events.push(...vad.process(block.subarray(i, Math.min(n, i + 997)), frame + i));
       frame += n;
@@ -182,8 +204,10 @@ describe('EnergyVad', () => {
     expect(events.map(e => e.type)).toEqual(['speech-start', 'speech-end']);
     expect(events[0].frame / rate).toBeCloseTo(0.5, 1);
     expect((events[1] as Extract<VadEvent, { type: 'speech-end' }>).lastVoicedFrame / rate).toBeCloseTo(1.5, 1);
-    // Without the calibration window the hum itself starts "speech" at once and never ends within the trace.
-    expect(run(parts, 0.002, { calibrationMs: 0 }).map(e => [e.type, Math.round((e.frame / rate) * 10) / 10])).toEqual([['speech-start', 0]]);
+    // Without the calibration window (and the steady-tone gate) the hum itself starts "speech" at once and never ends.
+    expect(run(parts, 0.002, { calibrationMs: 0, steadyToneGate: false }).map(e => [e.type, Math.round((e.frame / rate) * 10) / 10])).toEqual([['speech-start', 0]]);
+    // The steady-tone gate alone also keeps that hum from starting a turn.
+    expect(run(parts, 0.002, { calibrationMs: 0 }).map(e => e.type)).toEqual(['speech-start', 'speech-end']);
   });
 
   it('review r2: soft −52 dBFS speech that fills the calibration window from frame 0 is still detected', () => {
@@ -204,5 +228,37 @@ describe('EnergyVad', () => {
 
   it('does not split 「这个……改成红色」 at a 400 ms thinking pause', () => {
     expect(run([[0.3, 0], [0.4, 0.3], [0.4, 0], [0.6, 0.3], [1.3, 0]]).map(e => e.type)).toEqual(['speech-start', 'speech-end']);
+  });
+
+  describe('steady-tone gate (live turn-34: air-conditioner outdoor unit)', () => {
+    // A 0.02 tone ≈ −37 dBFS bursts, like the −35 ~ −45 dBFS bursts measured in the trace; quiet parts ≈ −59 dBFS.
+    it('never starts a turn on bursts of a steady hum, while the energy-only VAD did', () => {
+      expect(run([[6, 0]], 0, {}, aircon(0.02))).toEqual([]);
+      expect(run([[6, 0]], 0, { steadyToneGate: false }, aircon(0.02)).map(e => e.type)).toContain('speech-start');
+    });
+
+    it('seals a command 1 s after it ends although the hum keeps bursting, and starts no new turn from it', () => {
+      // Quiet room for the command, then the hum starts right after it (the floor is still the quiet one).
+      const events = run([[0.5, 0], [1.0, 0.0112], [4, 0]], 0, {}, aircon(0.02, 0.35, 0.4, 1.5));
+      expect(events.map(e => e.type)).toEqual(['speech-start', 'speech-end']);
+      const end = events[1] as Extract<VadEvent, { type: 'speech-end' }>;
+      // The speech hold may carry the last voiced frame at most 300 ms into the hum.
+      expect(end.lastVoicedFrame / rate).toBeGreaterThanOrEqual(1.45);
+      expect(end.lastVoicedFrame / rate).toBeLessThanOrEqual(1.85);
+      expect((end.frame - end.lastVoicedFrame) / rate).toBeCloseTo(1.0, 1);
+    });
+
+    it('still finds normal and soft speech spoken over the hum, at its real start', () => {
+      // −42 dBFS speech under −38 dBFS bursts; soft −52 dBFS speech under −50 dBFS bursts. Measured limit of this
+      // synthetic set: speech about 14 dB or more below the bursts is no longer found.
+      for (const [amp, humAmp] of [[0.0112, 0.02], [0.0036, 0.005]]) {
+        const events = run([[1.2, 0], [1.0, amp], [2, 0]], 0, {}, aircon(humAmp));
+        expect(events.map(e => e.type)).toEqual(['speech-start', 'speech-end']);
+        expect(Math.abs(events[0].frame / rate - 1.2)).toBeLessThanOrEqual(0.06);
+        const last = (events[1] as Extract<VadEvent, { type: 'speech-end' }>).lastVoicedFrame / rate;
+        expect(last).toBeGreaterThanOrEqual(2.15);
+        expect(last).toBeLessThanOrEqual(2.55);
+      }
+    });
   });
 });

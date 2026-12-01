@@ -307,6 +307,15 @@ export class PointSpeakEngine {
     if (plan.turnId !== turnId || plan.revision !== revision) { this.dispatch({ type: 'response', turnId, revision, outcome: 'failed', message: '响应与当前轮次不匹配' }); return; }
     const active = this.view.turn.turn;
     if (!active || active.turnId !== turnId || active.revision !== revision) return; // late, cancelled or foreign: leave the record as ended
+    const noSpeech = alignment.diagnostics.noSpeech;
+    if (noSpeech) {
+      // VAD triggered by noise: end the turn without a receipt or a (possibly hallucinated) transcript; the exported
+      // record keeps the evidence and a 'no speech detected (…)' terminal reason.
+      this.set({ last: { ...record, alignment, finalPlan: plan, timings, outcome: plan.status } });
+      const ended = this.dispatch({ type: 'response', turnId, revision, outcome: 'unresolved', message: `no speech detected (${noSpeech})` });
+      if (!ended.dropped) this.set({ receipt: '', transcript: '' });
+      return;
+    }
     // Record the evidence before dispatching, so an unresolved outcome's terminal reason is written on top of it.
     this.set({ transcript: alignment.rawTranscript, last: { ...record, alignment, finalPlan: plan, timings, outcome: plan.status } });
     const accepted = this.dispatch({ type: 'response', turnId, revision, outcome: plan.status, message: plan.issues.join('；') || '无法确定要修改的元素或位置' });

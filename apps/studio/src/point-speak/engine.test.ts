@@ -34,7 +34,11 @@ function harness(respond: (req: AlignRequest) => Promise<AlignmentResponse>, ses
       const total = Math.round(seconds * RATE);
       for (let done = 0; done < total; done += 2048) {
         const n = Math.min(2048, total - done);
-        const samples = Float32Array.from({ length: n }, (_, i) => amp * Math.sin((2 * Math.PI * 220 * (frames + i)) / RATE));
+        // Voice-like: the pitch glides 120–220 Hz (a constant tone is treated as machine hum by the VAD).
+        const samples = Float32Array.from({ length: n }, (_, i) => {
+          const t = (frames + i) / RATE;
+          return amp * Math.sin(2 * Math.PI * (170 * t - (50 / (2 * Math.PI * 4)) * Math.cos(2 * Math.PI * 4 * t)));
+        });
         onBlock!({ startFrame: frames, samples });
         frames += n;
         await vi.advanceTimersByTimeAsync((n / RATE) * 1000);
@@ -371,5 +375,30 @@ describe('unresolvedMessage (receipt for a turn that did not run)', () => {
   it('keeps the plan issues when an edit command was recognised', () => {
     const withOps = { intent: { operations: [{ kind: 'set_background' as const, targetMentionId: 't1:m1', color: 'red' }], parserSource: 'deterministic-rule' as const }, issues: ['t1:m1 is unresolved: no element'] };
     expect(unresolvedMessage(withOps, '这个改成红色')).toBe('t1:m1 is unresolved: no element');
+  });
+});
+
+describe('no-speech turns (VAD triggered by noise, live turn-2 / turn-34)', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+  it('ends the turn silently: no receipt, no hallucinated transcript, scene untouched, evidence kept for export', async () => {
+    const h = harness(async req => {
+      const plan = { ...compileEditPlan({ parserSource: 'deterministic-rule', operations: [] }, [], req.scene, { turnId: req.turnId, revision: req.revision }), issues: ['no speech detected (words-beyond-clip)'] };
+      const base = twoColours(req, 'ready');
+      return { ...base, plan, rawTranscript: '是位于美国地区。', normalizedTranscript: '是位于美国地区。', mentions: [], diagnostics: { ...base.diagnostics, noSpeech: 'words-beyond-clip' } };
+    });
+    const engine = new PointSpeakEngine(h.deps);
+    await engine.start();
+    const sceneBefore = engine.getView().scene.current;
+    await h.feed([[0.5, 0], [1, 0.3], [1.2, 0]]);
+    await vi.advanceTimersByTimeAsync(10);
+    const view = engine.getView();
+    expect(h.calls.requests).toHaveLength(1);
+    expect(view.receipt).toBe('');
+    expect(view.transcript).toBe('');
+    expect(view.turn.phase).toBe('listening');
+    expect(view.scene.current).toBe(sceneBefore);
+    expect(view.last).toMatchObject({ outcome: 'unresolved', terminal: 'no speech detected (words-beyond-clip)' });
+    expect(view.last?.alignment?.rawTranscript).toBe('是位于美国地区。');
   });
 });
