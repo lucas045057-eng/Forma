@@ -106,6 +106,19 @@ button { font-family: inherit; }
   font: 500 11px/1 var(--ps-mono); padding: 3px 5px; border-radius: 5px; color: var(--ps-text-3);
   background: var(--ps-fill); border: 1px solid var(--ps-hairline);
 }
+.ps-btn-primary kbd { color: #d4d4d8; background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.16); }
+/* Capture mode: segmented 自动听写 / 按住空格说 */
+.ps-mode { display: inline-flex; padding: 2px; gap: 2px; border-radius: 10px; background: var(--ps-fill); border: 1px solid var(--ps-hairline); }
+.ps-mode-btn {
+  height: 28px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--ps-text-3);
+  font-size: 12.5px; font-weight: 500; cursor: pointer; white-space: nowrap; transition: background-color 0.15s, color 0.15s;
+}
+.ps-mode-btn:hover { color: var(--ps-text); }
+.ps-mode-btn[aria-pressed="true"] { background: var(--ps-surface); color: var(--ps-text); box-shadow: 0 1px 2px rgba(24, 24, 27, 0.08); }
+.ps-mode-btn:focus-visible { outline: 2px solid var(--ps-indigo); outline-offset: 1px; }
+.ps-mode-hint { flex-basis: 100%; text-align: right; font-size: 12px; color: var(--ps-text-3); }
+.ps-ptt { touch-action: none; user-select: none; }
+.ps-ptt.is-holding { background: var(--ps-red); border-color: var(--ps-red); }
 .ps-error {
   margin: 12px 0 0; padding: 10px 14px; border-radius: 12px; font-size: 13px; line-height: 1.5;
   color: #b91c1c; background: #fef2f2; border: 1px solid #fecaca;
@@ -322,6 +335,7 @@ button { font-family: inherit; }
 @media (max-width: 760px) {
   .ps-header { flex-direction: column; align-items: stretch; }
   .ps-controls { justify-content: flex-start; }
+  .ps-mode-hint { text-align: left; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ps-led::after, .ps-cross-pulse::after, .ps-ring.is-candidate, .ps-dot, .ps-substatus, .ps-conn .ps-led { animation: none !important; }

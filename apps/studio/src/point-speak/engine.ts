@@ -11,7 +11,10 @@ import { PointerHistory } from './pointer-tracker.ts';
 import { buildClip } from './clip.ts';
 import { PointSpeakApiError, type AlignRequest, type SessionInfo } from './api.ts';
 import type { RtcHandle, RtcState } from './agora-transport.ts';
-import { INITIAL_SCENE, labelOf } from './scene-model.ts';
+import { INITIAL_SCENE } from './scene-model.ts';
+import { describeReceipt, unresolvedMessage } from './receipts.ts';
+
+export { describeReceipt, unresolvedMessage } from './receipts.ts';
 
 export interface EngineDeps {
   createSession(): Promise<SessionInfo>;
@@ -32,6 +35,10 @@ export interface EngineDeps {
 class Superseded extends Error {}
 
 export type Connection = 'idle' | 'starting' | 'live' | 'stopping' | 'error';
+/** 'auto': the VAD opens and seals turns. 'ptt': only holding Space / 按住说话 does (ambient noise never opens one). */
+export type InputMode = 'auto' | 'ptt';
+/** A push-to-talk press shorter than this is taken as accidental and dropped silently. */
+export const PTT_MIN_HOLD_MS = 200;
 
 export interface TurnRecord {
   turnId: string;
@@ -53,6 +60,7 @@ export interface TurnRecord {
 
 export interface EngineView {
   connection: Connection;
+  inputMode: InputMode;
   rtc: RtcState | null;
   error: string | null;
   turn: TurnState;
@@ -67,6 +75,8 @@ export interface EngineView {
 }
 
 const STATUS: Record<TurnState['phase'], string> = { idle: '未开始', listening: '正在听…可以边指边说', capturing: '正在录这一句…', processing: '处理中…', clarify: '需要你确认指代' };
+const PTT_STATUS: Partial<Record<TurnState['phase'], string>> = { listening: '按住空格键说话，同时移动指针；松开自动执行', capturing: '正在录这一句，松开空格提交…' };
+const statusFor = (phase: TurnState['phase'], mode: InputMode) => (mode === 'ptt' ? PTT_STATUS[phase] : undefined) ?? STATUS[phase];
 
 export class PointSpeakEngine {
   readonly pointer = new PointerHistory();
@@ -78,6 +88,8 @@ export class PointSpeakEngine {
   private pipeline: CapturePipeline | null = null;
   /** A 「说完」/Enter pressed while the VAD was still calibrating (see sealManually). */
   private deferredSeal: { epochId: string; frame: number } | null = null;
+  /** The push-to-talk press in progress (Space or 按住说话 held). */
+  private ptt: { at: number } | null = null;
   private tick: ReturnType<typeof setInterval> | null = null;
   private turnConfig: TurnConfig = { ...DEFAULT_TURN_CONFIG, sampleRate: 48_000 };
   private waiting: { toFrame: number; run: () => void } | null = null;
@@ -90,7 +102,7 @@ export class PointSpeakEngine {
   private expiry: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly deps: EngineDeps) {
-    this.view = { connection: 'idle', rtc: null, error: null, turn: initialTurnState, status: STATUS.idle, transcript: '', receipt: '', scene: createSceneHistory(INITIAL_SCENE), pending: null, landing: [], highlights: [], last: null };
+    this.view = { connection: 'idle', inputMode: 'auto', rtc: null, error: null, turn: initialTurnState, status: STATUS.idle, transcript: '', receipt: '', scene: createSceneHistory(INITIAL_SCENE), pending: null, landing: [], highlights: [], last: null };
   }
 
   getView = () => this.view;
@@ -188,7 +200,7 @@ export class PointSpeakEngine {
     this.waiting = null;
     this.clearClarify();
     const capture = this.capture, rtc = this.rtc, session = this.session;
-    this.capture = null; this.rtc = null; this.pipeline = null; this.session = null; this.deferredSeal = null;
+    this.capture = null; this.rtc = null; this.pipeline = null; this.session = null; this.deferredSeal = null; this.ptt = null;
     await capture?.stop().catch(() => undefined);
     await rtc?.stop().catch(() => undefined);
     if (session) await this.deps.leaveSession(session.sessionToken).catch(() => undefined);
@@ -204,6 +216,7 @@ export class PointSpeakEngine {
   private onPipeline(events: PipelineEvent[]): void {
     for (const e of events) {
       if (e.type === 'epoch-change') { this.deferredSeal = null; this.dispatch(e); }
+      else if (this.view.inputMode === 'ptt') continue; // push-to-talk: the VAD never opens or seals a turn
       else if (e.type === 'speech-start') this.dispatch({ type: 'speech-start', frame: e.frame, timeMs: this.frameTime(e.frame), epochId: e.epochId });
       else this.dispatch({ type: 'seal', frame: e.frame, reason: 'vad', epochId: e.epochId, lastVoicedFrame: e.lastVoicedFrame });
     }
@@ -229,10 +242,10 @@ export class PointSpeakEngine {
     this.dispatch({ type: 'tick', frame: p.ring.availableTo ?? 0, epochId: p.epochId, lastVoicedFrame: p.lastVoicedFrame });
   }
 
-  /** The 「说完」 button / shortcut. */
+  /** The 「说完」 button / Enter (auto mode only: a push-to-talk turn is sealed by its release). */
   sealManually(): void {
     const p = this.pipeline;
-    if (!p) return;
+    if (!p || this.view.inputMode === 'ptt') return;
     const frame = p.ring.availableTo ?? 0;
     // While the VAD still seeds its noise floor, speech-start has not been reported yet: keep the keypress and apply it
     // once the replay shows speech started before it (onPipeline), instead of dropping it as "nothing to seal".
@@ -240,11 +253,53 @@ export class PointSpeakEngine {
     this.dispatch({ type: 'seal', frame, reason: 'manual', epochId: p.epochId, lastVoicedFrame: p.lastVoicedFrame });
   }
 
+  /**
+   * Switches auto ↔ push-to-talk. An unsealed capture belongs to the old mode and is cancelled quietly (no receipt);
+   * a sent request or an open clarification goes on untouched — only the preference changes.
+   */
+  setInputMode(mode: InputMode): void {
+    if (mode === this.view.inputMode) return;
+    this.ptt = null; this.deferredSeal = null;
+    this.pipeline?.resetVad(); // a half-heard VAD utterance must not carry over into the other mode
+    this.set({ inputMode: mode, status: statusFor(this.view.turn.phase, mode) });
+    if (this.view.turn.phase === 'capturing') {
+      this.dispatch({ type: 'cancel', message: `已切换为${mode === 'ptt' ? '按住空格说' : '自动听写'}` });
+      this.set({ receipt: '' });
+    }
+  }
+
+  /** Push-to-talk press (Space down / 按住说话): opens a turn at the current frame, whatever the VAD hears. */
+  pttPress(): void {
+    const p = this.pipeline;
+    if (!p || this.ptt || this.view.connection !== 'live' || this.view.inputMode !== 'ptt' || this.view.turn.phase !== 'listening') return;
+    const frame = p.ring.availableTo ?? 0;
+    const step = this.dispatch({ type: 'speech-start', frame, timeMs: this.frameTime(frame), epochId: p.epochId, source: 'ptt' });
+    if (!step.dropped) this.ptt = { at: this.deps.now() };
+  }
+
+  /**
+   * Push-to-talk release (Space up, button up/cancel, window blur, page hidden): seals at the release frame, so the
+   * clip is [press − pre-roll, release + post-roll]. A press shorter than PTT_MIN_HOLD_MS is dropped silently.
+   */
+  pttRelease(): void {
+    const press = this.ptt, p = this.pipeline, turn = this.view.turn.turn;
+    this.ptt = null;
+    if (!press || !p || !turn || turn.source !== 'ptt' || this.view.turn.phase !== 'capturing') return;
+    if (this.deps.now() - press.at < PTT_MIN_HOLD_MS) {
+      this.dispatch({ type: 'cancel', message: '按住时间太短，已忽略' });
+      this.set({ receipt: '' });
+      return;
+    }
+    const frame = Math.max(p.ring.availableTo ?? 0, turn.startFrame + 1);
+    const step = this.dispatch({ type: 'seal', frame, reason: 'ptt', epochId: p.epochId, lastVoicedFrame: frame });
+    if (step.dropped) this.dispatch({ type: 'cancel', message: `无法提交：${step.dropped}` }); // never stay capturing
+  }
+
   private dispatch(event: TurnEvent): TurnStep {
     const before = this.view.turn;
     const step = reduceTurn(before, event, this.turnConfig);
     if (step.dropped) return step;
-    const patch: Partial<EngineView> = { turn: step.state, status: STATUS[step.state.phase] };
+    const patch: Partial<EngineView> = { turn: step.state, status: statusFor(step.state.phase, this.view.inputMode) };
     if (step.state.turn === null && before.turn !== null) {
       // The turn ended (applied, cancelled, failed): drop pending UI and in-flight work for it.
       this.inflight?.abort(); this.inflight = null; this.waiting = null; this.clearClarify();
@@ -307,12 +362,23 @@ export class PointSpeakEngine {
     if (plan.turnId !== turnId || plan.revision !== revision) { this.dispatch({ type: 'response', turnId, revision, outcome: 'failed', message: '响应与当前轮次不匹配' }); return; }
     const active = this.view.turn.turn;
     if (!active || active.turnId !== turnId || active.revision !== revision) return; // late, cancelled or foreign: leave the record as ended
+    // Deepgram's raw transcript separates Chinese words with spaces; show the normalized one (the export keeps both).
+    const heard = alignment.normalizedTranscript || alignment.rawTranscript;
+    const noSpeech = alignment.diagnostics.noSpeech;
+    if (noSpeech) {
+      // Nothing usable was said (noise, or a hallucinated transcript): the server parsed nothing, so nothing edits.
+      // Auto mode ends quietly (noise can set the VAD off); push-to-talk says so, since the press was deliberate.
+      this.set({ last: { ...record, alignment, finalPlan: plan, timings, outcome: plan.status } });
+      const ended = this.dispatch({ type: 'response', turnId, revision, outcome: 'unresolved', message: `no speech detected (${noSpeech})` });
+      if (!ended.dropped) this.set({ receipt: record.sealReason === 'ptt' ? '未执行：未检测到有效语音，请重试' : '', transcript: '' });
+      return;
+    }
     // Record the evidence before dispatching, so an unresolved outcome's terminal reason is written on top of it.
-    this.set({ transcript: alignment.rawTranscript, last: { ...record, alignment, finalPlan: plan, timings, outcome: plan.status } });
+    this.set({ transcript: heard, last: { ...record, alignment, finalPlan: plan, timings, outcome: plan.status } });
     const accepted = this.dispatch({ type: 'response', turnId, revision, outcome: plan.status, message: plan.issues.join('；') || '无法确定要修改的元素或位置' });
     if (accepted.dropped) return;
     // Visible receipt only: the exported terminal reason keeps the plan's own issue text.
-    if (plan.status === 'unresolved') this.set({ receipt: `未执行：${unresolvedMessage(plan, alignment.rawTranscript)}` });
+    if (plan.status === 'unresolved') this.set({ receipt: `未执行：${unresolvedMessage(plan, heard)}` });
     if (plan.status === 'ready') this.applyPlan(plan);
     else if (plan.status === 'clarify') this.openClarify(alignment);
   }
@@ -375,25 +441,4 @@ function candidateVisuals(pending: PendingTurn): Pick<EngineView, 'highlights' |
   const highlights = open.flatMap(b => b.alternatives.flatMap(a => (a.kind === 'element' ? [a.elementId] : [])));
   const landing = open.flatMap(b => b.alternatives.flatMap(a => (a.kind === 'location' ? [{ elementId: '', requestedPoint: a.point, center: a.point, clamped: false }] : [])));
   return { highlights, landing };
-}
-
-/**
- * Why a turn did not run, in words the user can act on. When no edit command was recognised (often a VAD cut after
- * 「这个改」), quote what was heard instead of the internal 'intent has no operations'; other issues stay as they are.
- */
-export function unresolvedMessage(plan: Pick<EditPlan, 'intent' | 'issues'>, rawTranscript: string): string {
-  if (plan.intent.operations.length === 0) {
-    const heard = rawTranscript.trim();
-    return heard
-      ? `未识别到完整改色或移动指令（听到了：『${heard.length > 24 ? `${heard.slice(0, 24)}…` : heard}』），请完整说完后再停顿或按 Enter`
-      : '没有听清指令，请完整说完后再停顿或按 Enter';
-  }
-  return plan.issues.join('；') || '无法确定要修改的元素或位置';
-}
-
-export function describeReceipt(receipt: ExecutionReceipt): string {
-  const COLOR_NAMES: Record<string, string> = { '#d64541': '红色', '#2f6fd6': '蓝色', '#2f9e5b': '绿色', '#f2c230': '黄色', '#ef8a2c': '橙色', '#8e55c9': '紫色', '#e86fa3': '粉色', '#1f1f1f': '黑色', '#ffffff': '白色', '#8a8a8a': '灰色', '#8b5a3c': '棕色', '#2bb3c0': '青色' };
-  return '已修改：' + receipt.changes.map(c => (c.kind === 'set_background'
-    ? `${labelOf(c.elementId)} 背景 → ${COLOR_NAMES[c.to] ?? c.to}`
-    : `${labelOf(c.elementId)} 移到 (${Math.round(c.toCenter.x)}, ${Math.round(c.toCenter.y)})${c.clamped ? '（已限制在画布内）' : ''}`)).join('；');
 }

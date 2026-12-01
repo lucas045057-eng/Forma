@@ -6,6 +6,7 @@ import { PointSpeakApiError, alignAndEdit, type AlignRequest, type SessionInfo }
 import type { RtcState } from './agora-transport.ts';
 import type { CaptureBlock } from './audio/capture-worklet.ts';
 import { INITIAL_SCENE } from './scene-model.ts';
+import { summarize } from './trace.ts';
 
 const RATE = 48_000;
 
@@ -371,5 +372,168 @@ describe('unresolvedMessage (receipt for a turn that did not run)', () => {
   it('keeps the plan issues when an edit command was recognised', () => {
     const withOps = { intent: { operations: [{ kind: 'set_background' as const, targetMentionId: 't1:m1', color: 'red' }], parserSource: 'deterministic-rule' as const }, issues: ['t1:m1 is unresolved: no element'] };
     expect(unresolvedMessage(withOps, '这个改成红色')).toBe('t1:m1 is unresolved: no element');
+  });
+});
+
+describe('push-to-talk mode (按住空格说)', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+  const live = async (respond: (req: AlignRequest) => Promise<AlignmentResponse> = async req => twoColours(req, 'ready')) => {
+    const h = harness(respond);
+    const engine = new PointSpeakEngine(h.deps);
+    await engine.start();
+    engine.setInputMode('ptt');
+    return { h, engine };
+  };
+
+  it('noise never opens a turn; a hold opens one at the press frame and the release frame ends the clip', async () => {
+    const { h, engine } = await live();
+    expect(engine.getView().status).toBe('按住空格键说话，同时移动指针；松开自动执行');
+    // 2 s of loud sound, then silence: the VAD hears it (and its lastVoicedFrame goes stale), but nothing opens.
+    await h.feed([[2, 0.3], [1.2, 0]]);
+    expect(engine.getView().turn.phase).toBe('listening');
+    engine.pttPress(); // at frame 153 600
+    expect(engine.getView().turn.phase).toBe('capturing');
+    expect(engine.getView().status).toBe('正在录这一句，松开空格提交…');
+    await h.feed([[1, 0]]); // held 1 s (quiet: the VAD marks nothing voiced)
+    engine.pttRelease(); // at frame 201 600
+    expect(engine.getView().turn.phase).toBe('processing');
+    await h.feed([[0.2, 0]]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(h.calls.requests).toHaveLength(1);
+    const meta = h.calls.requests[0].audio.meta;
+    expect(meta.sourceStartFrame).toBe(153_600 - 9_600); // press − 200 ms pre-roll
+    expect(meta.sourceStartFrame + meta.sourceFrameCount).toBe(201_600 + 7_200); // release + 150 ms post-roll
+    expect(engine.getView().last).toMatchObject({ sealReason: 'ptt', outcome: 'applied' });
+    expect(engine.getView().receipt).toMatch(/已修改/);
+  });
+
+  it('drops a press under 200 ms silently; a repeated press, Enter and the VAD neither reopen nor seal the hold', async () => {
+    const { h, engine } = await live();
+    await h.feed([[0.5, 0]]);
+    engine.pttPress();
+    await h.feed([[0.1, 0.3]]);
+    engine.pttRelease();
+    expect(engine.getView()).toMatchObject({ receipt: '', turn: { phase: 'listening', lastOutcome: { turnId: 'turn-1', kind: 'cancelled' } } });
+    engine.pttPress();
+    engine.pttPress(); // key repeat
+    expect(engine.getView().turn.turn?.turnId).toBe('turn-2');
+    engine.sealManually(); // Enter is not a release
+    await h.feed([[0.6, 0.3], [1.3, 0]]); // the VAD would have started and ended an utterance here
+    expect(engine.getView().turn.phase).toBe('capturing');
+    expect(h.calls.requests).toHaveLength(0);
+    engine.pttRelease();
+    engine.pttRelease(); // a second release (button up + lost capture) is a no-op
+    await h.feed([[0.2, 0]]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(h.calls.requests).toHaveLength(1);
+    expect(h.calls.requests[0].turnId).toBe('turn-2');
+  });
+
+  it('cancels a hold past 12 s from the tick (frames held, not VAD frames); the release after it does nothing', async () => {
+    const { h, engine } = await live();
+    await h.feed([[0.5, 0]]);
+    engine.pttPress();
+    await h.feed([[12.4, 0]]);
+    expect(engine.getView().turn.phase).toBe('listening');
+    expect(engine.getView().receipt).toMatch(/超过 12 秒/);
+    engine.pttRelease();
+    await h.feed([[0.3, 0]]);
+    expect(h.calls.requests).toHaveLength(0);
+  });
+
+  it('mode switches: an unsealed capture is cancelled quietly; a request in flight and a clarification go on', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let answer: 'ready' | 'clarify' = 'ready';
+    const h = harness(async req => { await gate; return twoColours(req, answer); });
+    const engine = new PointSpeakEngine(h.deps);
+    await engine.start();
+    // auto → ptt while the VAD is capturing: cancelled, no receipt, and the VAD's end of it seals nothing.
+    await h.feed([[0.5, 0], [0.5, 0.3]]);
+    expect(engine.getView().turn.phase).toBe('capturing');
+    engine.setInputMode('ptt');
+    expect(engine.getView()).toMatchObject({ inputMode: 'ptt', receipt: '', turn: { phase: 'listening' } });
+    await h.feed([[1.5, 0]]);
+    expect(h.calls.requests).toHaveLength(0);
+    // ptt → auto while holding: cancelled the same way, and the release afterwards does nothing.
+    engine.pttPress();
+    await h.feed([[0.5, 0.3]]);
+    engine.setInputMode('auto');
+    expect(engine.getView()).toMatchObject({ inputMode: 'auto', receipt: '', turn: { phase: 'listening' } });
+    engine.pttRelease();
+    await h.feed([[1.5, 0]]);
+    expect(h.calls.requests).toHaveLength(0);
+    // A request in flight survives a switch and still applies.
+    engine.setInputMode('ptt');
+    engine.pttPress();
+    await h.feed([[0.6, 0.3]]);
+    engine.pttRelease();
+    await h.feed([[0.2, 0]]);
+    expect(engine.getView().turn.phase).toBe('processing');
+    engine.setInputMode('auto');
+    expect(engine.getView().turn.phase).toBe('processing');
+    release();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(engine.getView().receipt).toMatch(/已修改/);
+    // A clarification survives a switch and can still be confirmed.
+    answer = 'clarify';
+    await h.feed([[0.5, 0], [1, 0.3], [1.2, 0]]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(engine.getView().turn.phase).toBe('clarify');
+    engine.setInputMode('ptt');
+    const pending = engine.getView().pending!;
+    expect(engine.confirm(pending.bindings[0].mentionId, { kind: 'element', elementId: 'btn-buy' })).toBeNull();
+    expect(engine.getView().receipt).toMatch(/A 背景 → 红色/);
+  });
+});
+
+describe('no-speech and unreliable transcripts (server guard)', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+  const noSpeech = (req: AlignRequest): AlignmentResponse => {
+    const base = twoColours(req, 'ready');
+    const plan = { ...compileEditPlan({ parserSource: 'deterministic-rule', operations: [] }, [], req.scene, { turnId: req.turnId, revision: req.revision }), issues: ['no speech detected (empty-transcript)'] };
+    return { ...base, plan, rawTranscript: '', normalizedTranscript: '', mentions: [], diagnostics: { ...base.diagnostics, noSpeech: 'empty-transcript' } };
+  };
+
+  it('auto mode ends a no-speech turn quietly; the scene is untouched and the export keeps the reason', async () => {
+    const h = harness(async req => noSpeech(req));
+    const engine = new PointSpeakEngine(h.deps);
+    await engine.start();
+    await h.feed([[0.5, 0], [1, 0.3], [1.2, 0]]);
+    await vi.advanceTimersByTimeAsync(10);
+    const view = engine.getView();
+    expect(h.calls.requests).toHaveLength(1);
+    expect(view).toMatchObject({ receipt: '', transcript: '', turn: { phase: 'listening' } });
+    expect(view.scene.current).toBe(INITIAL_SCENE);
+    expect(view.last).toMatchObject({ outcome: 'unresolved', terminal: 'no speech detected (empty-transcript)' });
+  });
+
+  it('push-to-talk says so, since the press was deliberate', async () => {
+    const h = harness(async req => noSpeech(req));
+    const engine = new PointSpeakEngine(h.deps);
+    await engine.start();
+    engine.setInputMode('ptt');
+    engine.pttPress();
+    await h.feed([[0.6, 0]]);
+    engine.pttRelease();
+    await h.feed([[0.2, 0]]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(engine.getView()).toMatchObject({ receipt: '未执行：未检测到有效语音，请重试', turn: { phase: 'listening' } });
+    expect(engine.getView().scene.current).toBe(INITIAL_SCENE);
+  });
+
+  it('shows the normalized transcript (Deepgram raw text has spaces) and asks to repeat an unreliable one', async () => {
+    const h = harness(async req => ({ ...twoColours(req, 'ready'), rawTranscript: '这 个 改成 红色', normalizedTranscript: '这个改成红色' }));
+    const engine = new PointSpeakEngine(h.deps);
+    await engine.start();
+    await h.feed([[0.5, 0], [1, 0.3], [1.2, 0]]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(engine.getView().transcript).toBe('这个改成红色');
+    expect(engine.getView().last?.alignment?.rawTranscript).toBe('这 个 改成 红色'); // the export keeps the raw text
+    expect(summarize(engine.getView().last!.alignment)[0]).toBe('原话：这个改成红色');
+    const unreliable = { intent: { operations: [], parserSource: 'deterministic-rule' as const }, issues: ['transcript has words after the end of the audio (possible hallucination)'] };
+    expect(unresolvedMessage(unreliable, '嗯这个改成红色')).toBe('转写结果不可靠，请重说');
   });
 });

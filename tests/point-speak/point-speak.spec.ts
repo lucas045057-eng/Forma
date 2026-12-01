@@ -309,4 +309,66 @@ test.describe('边说边指 production build E2E (synthetic)', () => {
     expect(parsed.mode).toBe('synthetic');
     expect(parsed.alignment).toBeNull();
   });
+
+  test('push-to-talk: noise never opens a turn; hold Space to talk, release to submit; repeat, blur and short presses stay safe', async ({ page }) => {
+    await installAgoraShim(page);
+    await setScenario(page, { transcript: '这个改成红色', offsetsMs: [250] });
+    let alignCalls = 0;
+    page.on('request', req => { if (req.url().includes('/api/align-and-edit')) alignCalls++; });
+    await page.goto('/');
+    await page.getByTestId('start').click();
+    await expect(page.getByTestId('connection')).toContainText('已连接');
+
+    // The fake microphone plays a continuous tone, so auto mode is already capturing it: switching cancels that cleanly.
+    await expect(page.getByTestId('status')).toContainText('正在录这一句');
+    await page.getByTestId('mode-ptt').click();
+    await expect(page.getByTestId('mode-ptt')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('status')).toContainText('按住空格键说话');
+    expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe('BUTTON'); // mouse clicks leave no focus
+    await page.waitForTimeout(800);
+    await expect(page.getByTestId('status')).toContainText('按住空格键说话'); // the tone keeps playing: still no turn
+    expect(alignCalls).toBe(0);
+
+    // Shift+Space on a focused mode button neither talks nor clicks the button.
+    await page.getByTestId('mode-auto').focus();
+    await page.keyboard.press('Shift+Space');
+    await expect(page.getByTestId('mode-ptt')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('status')).toContainText('按住空格键说话');
+    await page.getByTestId('mode-auto').blur();
+
+    // A short press (< 200 ms) is dropped silently.
+    await page.keyboard.down('Space');
+    await page.keyboard.up('Space');
+    await expect(page.getByTestId('status')).toContainText('按住空格键说话');
+
+    // Hold Space while pointing at A (the key repeats), release: one request, A turns red.
+    await hoverElement(page, 'btn-buy');
+    await page.keyboard.down('Space');
+    await expect(page.getByTestId('status')).toContainText('松开空格提交');
+    await page.keyboard.down('Space'); // auto-repeat keydown
+    await page.waitForTimeout(600);
+    await page.keyboard.up('Space');
+    await expect(page.getByTestId('receipt')).toContainText('已修改');
+    await expect(page.locator('[data-el-id="btn-buy"]')).toHaveCSS('background-color', 'rgb(214, 69, 65)');
+    expect(alignCalls).toBe(1);
+
+    // Switching windows while holding never leaves it recording: the blur submits the hold.
+    await page.keyboard.down('Space');
+    await expect(page.getByTestId('status')).toContainText('松开空格提交');
+    await page.waitForTimeout(400);
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await expect(page.getByTestId('status')).not.toContainText('松开空格提交');
+    await page.keyboard.up('Space');
+    await expect.poll(() => alignCalls).toBe(2);
+
+    // The 按住说话 button works the same with the mouse.
+    await expect(page.getByTestId('status')).toContainText('按住空格键说话');
+    const ptt = page.getByTestId('ptt');
+    await ptt.hover();
+    await page.mouse.down();
+    await expect(page.getByTestId('status')).toContainText('松开空格提交');
+    await page.waitForTimeout(400);
+    await page.mouse.up();
+    await expect.poll(() => alignCalls).toBe(3);
+  });
 });

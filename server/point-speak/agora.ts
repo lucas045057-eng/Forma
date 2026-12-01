@@ -68,7 +68,8 @@ export function createRtcSession(env: PointSpeakEnv, nowMs = Date.now()): Create
     rtcToken,
     sessionToken,
     expiresAt,
-    evidenceMode: isLoopbackUrl(env.geminiApiBaseUrl) ? 'synthetic' : 'live',
+    // Synthetic when the timing provider actually in use points at a loopback (E2E) endpoint.
+    evidenceMode: isLoopbackUrl(env.timingProvider === 'deepgram' ? env.deepgramApiBaseUrl : env.geminiApiBaseUrl) ? 'synthetic' : 'live',
   };
 }
 

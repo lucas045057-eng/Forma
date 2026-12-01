@@ -82,7 +82,7 @@ export function buildTrace(input: TraceInput, options: TraceOptions): ExportedTr
 /** Human-readable summary lines for the collapsed diagnostics panel. Unknown uncertainty is shown as unknown. */
 export function summarize(alignment: AlignmentResponse | null): string[] {
   if (!alignment) return ['no alignment result'];
-  const lines = [`原话：${alignment.rawTranscript}`, `时间来源：${alignment.provider.timingProvider}/${alignment.provider.timingModel}；意图：${alignment.provider.intentParser}`];
+  const lines = [`原话：${alignment.normalizedTranscript || alignment.rawTranscript}`, `时间来源：${alignment.provider.timingProvider}/${alignment.provider.timingModel}；意图：${alignment.provider.intentParser}`];
   for (const m of alignment.mentions) {
     const b = alignment.plan.bindings.find(x => x.mentionId === m.id);
     const target = b?.status === 'resolved' ? (b.target.kind === 'element' ? b.target.elementId : `(${Math.round(b.target.point.x)}, ${Math.round(b.target.point.y)})`) : b?.status ?? 'none';

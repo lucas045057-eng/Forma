@@ -31,6 +31,8 @@ export class CapturePipeline {
   get lastVoicedFrame(): number { return this.vad.lastVoicedFrame; }
   /** The VAD of the current epoch is still seeding its noise floor (speech-start may arrive up to that window late). */
   get calibrating(): boolean { return this.vad.calibrating; }
+  /** Forgets the VAD's current utterance (e.g. on an input-mode switch); its noise floor and calibration stay. */
+  resetVad(): void { this.vad.reset(); }
 
   /** Feeds one capture block. Returns VAD events tagged with the epoch they belong to, plus any epoch change. */
   push(samples: Float32Array, startFrame: number): PipelineEvent[] {

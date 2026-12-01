@@ -203,3 +203,32 @@ describe('trace export', () => {
     expect(summarize(alignment)[2]).toMatch(/100ms±未知/);
   });
 });
+
+describe('turn coordinator: push-to-talk turns (按住空格说)', () => {
+  const press = (frame: number): TurnEvent => ({ type: 'speech-start', frame, timeMs: frame / 48, epochId: 'e0', source: 'ptt' });
+  const release = (frame: number, lastVoicedFrame = 0): TurnEvent => ({ type: 'seal', frame, reason: 'ptt', epochId: 'e0', lastVoicedFrame });
+
+  it('submits [press − 200 ms, release + 150 ms] even when the VAD lastVoicedFrame is stale or 0', () => {
+    const { state, log } = play([start, press(96_000), release(144_000, 0)]);
+    expect(state.phase).toBe('processing');
+    expect(log[2].effects).toEqual([{ type: 'submit', turnId: 'turn-1', revision: 0, epochId: 'e0', fromFrame: 86_400, toFrame: 151_200, sealReason: 'ptt' }]);
+    // A stale lastVoicedFrame inside the hold changes nothing either.
+    expect(play([start, press(96_000), release(144_000, 100_000)]).log[2].effects[0]).toMatchObject({ toFrame: 151_200 });
+  });
+
+  it('measures the 12 s limit on the frames held (tick and seal), not on VAD voiced frames', () => {
+    const holding = play([start, press(0)]).state;
+    expect(step(holding, { type: 'tick', frame: 48_000 * 11.9, epochId: 'e0', lastVoicedFrame: 0 }).dropped).toBe('within limit');
+    expect(step(holding, { type: 'tick', frame: 48_000 * 12.1, epochId: 'e0', lastVoicedFrame: 0 }).state).toMatchObject({ phase: 'listening', lastOutcome: { kind: 'cancelled', message: expect.stringMatching(/超过 12 秒/) } });
+    expect(step(holding, release(48_000 * 12.1, 0)).state).toMatchObject({ phase: 'listening', lastOutcome: { kind: 'cancelled' } });
+  });
+
+  it('a push-to-talk turn is sealed only by its release, and a VAD turn never by a release', () => {
+    const holding = play([start, press(48_000)]).state;
+    expect(step(holding, seal(96_000, 'vad')).dropped).toMatch(/ptt turn cannot be sealed by vad/);
+    expect(step(holding, seal(96_000, 'manual')).dropped).toMatch(/ptt turn cannot be sealed by manual/);
+    const vadTurn = play([start, speech(48_000)]).state;
+    expect(vadTurn.turn?.source).toBe('vad');
+    expect(step(vadTurn, release(96_000)).dropped).toMatch(/vad turn cannot be sealed by ptt/);
+  });
+});

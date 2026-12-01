@@ -3,7 +3,10 @@
 // revision, and anything late, cancelled or from another clock epoch dropped. Exceeding the maximum duration
 // cancels the turn with a "please say it again" message — a long utterance is never truncated and submitted.
 
-export type SealReason = 'vad' | 'manual';
+/** 'ptt': the Space key / 按住说话 button was released (push-to-talk turns seal only that way). */
+export type SealReason = 'vad' | 'manual' | 'ptt';
+/** Who started the turn: the VAD, or a push-to-talk press (whose audio has no VAD voiced frames). */
+export type TurnSource = 'vad' | 'ptt';
 export type TurnPhase = 'idle' | 'listening' | 'capturing' | 'processing' | 'clarify';
 export type TurnOutcomeKind = 'applied' | 'unresolved' | 'failed' | 'cancelled';
 
@@ -23,6 +26,7 @@ export interface ActiveTurnInfo {
   startTimeMs: number;
   sealedFrame: number | null;
   sealReason: SealReason | null;
+  source: TurnSource;
 }
 
 export interface TurnState {
@@ -37,7 +41,7 @@ export interface TurnState {
 export type TurnEvent =
   | { type: 'session-start'; epochId: string }
   | { type: 'session-stop' }
-  | { type: 'speech-start'; frame: number; timeMs: number; epochId: string }
+  | { type: 'speech-start'; frame: number; timeMs: number; epochId: string; source?: TurnSource }
   /** `lastVoicedFrame` is the VAD's last voiced frame — required for both reasons, so a manual 「说完」 is measured the same way. */
   | { type: 'seal'; frame: number; reason: SealReason; epochId: string; lastVoicedFrame: number }
   /** Periodic while capturing; `lastVoicedFrame` from the VAD. */
@@ -78,20 +82,23 @@ export function reduceTurn(state: TurnState, event: TurnEvent, config: TurnConfi
       if (event.epochId !== state.epochId) return keep(state, `speech from epoch ${event.epochId}, current ${state.epochId}`);
       if (state.phase !== 'listening') return keep(state, `speech ignored while ${state.phase}`);
       const counter = state.counter + 1;
-      const turn: ActiveTurnInfo = { turnId: `turn-${counter}`, revision: 0, epochId: event.epochId, startFrame: event.frame, startTimeMs: event.timeMs, sealedFrame: null, sealReason: null };
+      const turn: ActiveTurnInfo = { turnId: `turn-${counter}`, revision: 0, epochId: event.epochId, startFrame: event.frame, startTimeMs: event.timeMs, sealedFrame: null, sealReason: null, source: event.source ?? 'vad' };
       return ok({ ...state, phase: 'capturing', counter, turn });
     }
     case 'tick':
       // Maximum duration counts voiced speech (start … last voiced frame), the same rule a seal uses, so a tick and
       // a seal racing each other reach the same decision, and trailing silence while the VAD waits never counts.
       if (state.phase !== 'capturing' || !state.turn || event.epochId !== state.turn.epochId) return keep(state, 'no capturing turn');
-      if (ms(event.lastVoicedFrame - state.turn.startFrame, config) <= config.maxTurnMs) return keep(state, 'within limit');
+      // A push-to-talk turn has no VAD frames (lastVoicedFrame may be stale or 0): it counts the frames held so far.
+      if (ms((state.turn.source === 'ptt' ? event.frame : event.lastVoicedFrame) - state.turn.startFrame, config) <= config.maxTurnMs) return keep(state, 'within limit');
       return ok(done(state, 'cancelled', tooLong(config)));
     case 'seal': {
       if (state.phase !== 'capturing' || !state.turn) return keep(state, state.phase === 'listening' ? 'nothing to seal (no speech detected)' : `already sealed or not capturing (${state.phase})`);
       if (event.epochId !== state.turn.epochId) return keep(state, `seal from epoch ${event.epochId}, turn is in ${state.turn.epochId}`);
+      if ((state.turn.source === 'ptt') !== (event.reason === 'ptt')) return keep(state, `a ${state.turn.source} turn cannot be sealed by ${event.reason}`);
       if (event.frame <= state.turn.startFrame) return keep(state, 'seal precedes this turn\'s speech start');
-      const voicedEnd = Math.min(event.frame, Math.max(state.turn.startFrame, event.lastVoicedFrame));
+      // Push-to-talk: the release frame is the end of speech (the VAD did not run, its lastVoicedFrame is meaningless).
+      const voicedEnd = state.turn.source === 'ptt' ? event.frame : Math.min(event.frame, Math.max(state.turn.startFrame, event.lastVoicedFrame));
       if (ms(voicedEnd - state.turn.startFrame, config) > config.maxTurnMs) return ok(done(state, 'cancelled', tooLong(config)));
       const turn = { ...state.turn, sealedFrame: event.frame, sealReason: event.reason };
       const fromFrame = Math.max(0, turn.startFrame - frames(config.preRollMs, config));
