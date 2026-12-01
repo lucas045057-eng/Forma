@@ -43,10 +43,15 @@ export const DEFAULT_VAD_CONFIG: Omit<VadConfig, 'sampleRate'> = {
 const SEED_PERCENTILE = 0.2;
 /** Ceiling on `learnedFloorDb` so the voiced threshold (`floor + marginDb`) never exceeds −22 dBFS. */
 const MAX_LEARNED_FLOOR_DB = -30;
+/** Max single-event step-up so one isolated loud bang in a quiet room cannot jump straight to −30 dBFS. */
+const MAX_FLOOR_STEP_DB = 12;
+const INITIAL_STEP_BASE_DB = -54;
 /** Headroom (dB) placed above a confirmed no-speech clip's 95th-percentile frame energy. */
 const NO_SPEECH_HEADROOM_DB = 2.5;
-/** Gentle recovery (dB per 10 ms frame ≈ 0.03 dB/s) in case a temporary noise source is later turned off. */
+/** Gentle drift while bursts continue, plus fast recovery after 3.5 s of continuous quiet below `learnedFloorDb`. */
 const LEARNED_DECAY_DB_PER_FRAME = 0.0003;
+const QUIET_RECOVERY_MS = 3500;
+const QUIET_DECAY_DB_PER_FRAME = 0.2;
 
 export type VadEvent =
   | { type: 'speech-start'; frame: number }
@@ -74,6 +79,7 @@ export class EnergyVad {
   private pendingStart = 0;
   private noiseDb: number;
   private learnedFloorDb: number;
+  private quietBelowFloorFrames = 0;
   /** Frames held until the noise floor is seeded (null once calibrated or when calibration is off). */
   private calibration: Frame[] | null;
   private inSpeech = false;
@@ -104,8 +110,13 @@ export class EnergyVad {
    */
   raiseNoiseFloor(noiseP95Db: number): void {
     if (!Number.isFinite(noiseP95Db)) return;
-    const targetFloor = Math.min(MAX_LEARNED_FLOOR_DB, noiseP95Db + NO_SPEECH_HEADROOM_DB - this.config.marginDb);
-    if (targetFloor > this.learnedFloorDb) this.learnedFloorDb = targetFloor;
+    const rawTarget = noiseP95Db + NO_SPEECH_HEADROOM_DB - this.config.marginDb;
+    const stepCap = Math.max(INITIAL_STEP_BASE_DB, this.learnedFloorDb) + MAX_FLOOR_STEP_DB;
+    const targetFloor = Math.min(MAX_LEARNED_FLOOR_DB, rawTarget, stepCap);
+    if (targetFloor > this.learnedFloorDb) {
+      this.learnedFloorDb = targetFloor;
+      this.quietBelowFloorFrames = 0;
+    }
     if (this.learnedFloorDb > this.noiseDb) this.noiseDb = this.learnedFloorDb;
     this.endUtterance();
   }
@@ -119,11 +130,10 @@ export class EnergyVad {
     if (this.calibration) this.calibration = [];
   }
 
-  /** After a >12 s timeout, swallows the tail of the ongoing sound until a 150 ms breath pause, then re-arms cleanly. */
+  /** After a >12 s timeout, swallows any remaining voiced tail until 150 ms of unvoiced pause (preserving pause already seen). */
   drainUtterance(): void {
-    if (!this.inSpeech) { this.endUtterance(); return; }
+    if (!this.inSpeech || this.silentFrames >= Math.ceil(150 / this.config.frameMs)) { this.endUtterance(); return; }
     this.draining = true;
-    this.silentFrames = 0;
   }
 
   /** Completes any pending startup calibration immediately without emitting auto-VAD events (used by manual mode). */
@@ -175,7 +185,14 @@ export class EnergyVad {
   private step(f: Frame): VadEvent[] {
     const { db, frame } = f;
     if (this.learnedFloorDb > this.config.initialNoiseDb) {
-      this.learnedFloorDb = Math.max(this.config.initialNoiseDb, this.learnedFloorDb - LEARNED_DECAY_DB_PER_FRAME);
+      if (db >= this.learnedFloorDb) this.quietBelowFloorFrames = 0;
+      else this.quietBelowFloorFrames += 1;
+      const decay = this.quietBelowFloorFrames >= Math.ceil(QUIET_RECOVERY_MS / this.config.frameMs)
+        ? QUIET_DECAY_DB_PER_FRAME
+        : LEARNED_DECAY_DB_PER_FRAME;
+      this.learnedFloorDb = Math.max(this.config.initialNoiseDb, this.learnedFloorDb - decay);
+    } else {
+      this.quietBelowFloorFrames = 0;
     }
     const voiced = db >= Math.max(this.config.minLevelDb, this.noiseDb + this.config.marginDb);
     if (!voiced) this.noiseDb = Math.max(this.learnedFloorDb, this.noiseDb + (db - this.noiseDb) * 0.05);

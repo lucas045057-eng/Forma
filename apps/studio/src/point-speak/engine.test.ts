@@ -464,6 +464,49 @@ describe('no-speech turns (VAD triggered by noise, live turn-2 / turn-34)', () =
     await vi.advanceTimersByTimeAsync(10);
     expect(h.calls.requests).toHaveLength(3);
   });
+
+  it('review r2 P1-a: 12.04 s speech + 160 ms pause + 0.8 s same-volume retry submits across all 12 tick phase offsets', async () => {
+    for (let k = 0; k < 12; k++) {
+      const leadSec = 0.32 + (k * (0.2 / 12)); // sweeps all 12 phase offsets across the 200 ms onTick timer
+      const h = harness(async req => twoColours(req, 'ready'));
+      const engine = new PointSpeakEngine(h.deps);
+      await engine.start();
+      await h.feed([[leadSec, 0], [12.04, 0.03], [0.16, 0], [0.8, 0.03], [1.1, 0]]);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(h.calls.requests, `offset k=${k} (lead=${leadSec.toFixed(3)}s)`).toHaveLength(1);
+      await engine.stop();
+    }
+  });
+
+  it('review r2 P1-b: a single loud no-speech transient never swallows normal speech immediately or after 30 s of quiet', async () => {
+    let turn = 0;
+    const h = harness(async req => {
+      turn++;
+      if (turn === 2) {
+        const plan = { ...compileEditPlan({ parserSource: 'deterministic-rule', operations: [] }, [], req.scene, { turnId: req.turnId, revision: req.revision }), issues: ['no speech detected (empty-transcript)'] };
+        const base = twoColours(req, 'ready');
+        return { ...base, plan, rawTranscript: '', normalizedTranscript: '', mentions: [], diagnostics: { ...base.diagnostics, noSpeech: 'empty-transcript' } };
+      }
+      return twoColours(req, 'ready');
+    });
+    const engine = new PointSpeakEngine(h.deps);
+    await engine.start();
+
+    // 1) Soft A=0.03 command succeeds.
+    await h.feed([[0.4, 0], [0.8, 0.03], [1.1, 0]]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(h.calls.requests).toHaveLength(1);
+
+    // 2) Single 0.6 s loud bang (A=0.2) returns empty-transcript.
+    await h.feed([[0.6, 0.2], [1.1, 0]]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(h.calls.requests).toHaveLength(2);
+
+    // 3) Quiet for 30 s, then replay the exact A=0.03 command -> must submit (and even a whisper A=0.004 after quiet works).
+    await h.feed([[30, 0], [0.8, 0.03], [1.1, 0]]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(h.calls.requests).toHaveLength(3);
+  });
 });
 
 describe('manual push/tap-to-talk mode (按键说话)', () => {

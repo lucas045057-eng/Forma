@@ -258,14 +258,26 @@ describe('EnergyVad', () => {
       expect((end.frame - end.lastVoicedFrame) / rate).toBeCloseTo(1.0, 1);
     });
 
-    it('caps learnedFloorDb so a loud transient no-speech clip never deafens normal speech', () => {
+    it('caps single-bang step-up, overall learnedFloorDb ceiling, and recovers after sustained quiet', () => {
       const vad = new EnergyVad({ ...DEFAULT_VAD_CONFIG, sampleRate: rate, calibrationMs: 0 });
-      vad.raiseNoiseFloor(-5); // loud bang
-      expect(vad.currentNoiseDb).toBe(-30); // voiced threshold capped at −30 + 8 = −22 dBFS
+      vad.raiseNoiseFloor(-5); // 1st isolated bang steps to −42 dBFS (threshold −34 dBFS, preserving soft −33.5 dBFS speech)
+      expect(vad.currentNoiseDb).toBe(-42);
+      vad.raiseNoiseFloor(-5); // 2nd bang reaches overall ceiling −30 dBFS (threshold −22 dBFS)
+      expect(vad.currentNoiseDb).toBe(-30);
       const speech = tone(rate, 0.5, 180, 0.18); // ≈ −17.9 dBFS
       const silence = new Float32Array(Math.round(rate * 1.2));
       const events = [...vad.process(speech, 0), ...vad.process(silence, speech.length)];
       expect(events.map(e => e.type)).toEqual(['speech-start', 'speech-end']);
+
+      // 6 s of sustained quiet returns the floor back to initialNoiseDb so −52 dBFS whisper speech works again.
+      const quiet = new Float32Array(Math.round(rate * 6));
+      const base = speech.length + silence.length;
+      vad.process(quiet, base);
+      expect(vad.currentNoiseDb).toBeLessThan(-65);
+      const whisper = tone(rate, 0.5, 180, 0.0036); // ≈ −51.9 dBFS
+      const tail = new Float32Array(Math.round(rate * 1.2));
+      const recovered = [...vad.process(whisper, base + quiet.length), ...vad.process(tail, base + quiet.length + whisper.length)];
+      expect(recovered.map(e => e.type)).toEqual(['speech-start', 'speech-end']);
     });
 
     it('endUtterance clears open speech and held calibration frames without breaking contiguous framing', () => {

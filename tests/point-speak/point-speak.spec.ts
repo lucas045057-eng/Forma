@@ -337,13 +337,16 @@ test.describe('边说边指 production build E2E (synthetic)', () => {
     await page.waitForTimeout(700);
     await expect(page.getByTestId('status')).toContainText('按键模式');
 
-    // Shift+Space must not trigger manual recording.
+    // Shift+Space must not trigger manual recording, neither on body nor when 开始说 is focused.
+    await page.keyboard.press('Shift+Space');
+    await expect(page.getByTestId('status')).toContainText('按键模式');
+    const talkBtn = page.getByTestId('manual-talk');
+    await talkBtn.focus();
     await page.keyboard.press('Shift+Space');
     await expect(page.getByTestId('status')).toContainText('按键模式');
 
     // Keyboard Enter on focused 开始说 starts capturing, and a real Chromium auto-repeat Enter must not seal it.
     await hoverElement(page, 'btn-buy');
-    const talkBtn = page.getByTestId('manual-talk');
     await talkBtn.focus();
     const cdp = await page.context().newCDPSession(page);
     await page.keyboard.down('Enter');

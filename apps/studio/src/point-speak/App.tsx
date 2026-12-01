@@ -32,7 +32,10 @@ export function App({ deps }: { deps: EngineDeps }) {
         if (e.key === 'Enter' || e.code === 'Space') e.preventDefault();
         return;
       }
-      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) {
+        if ((e.code === 'Space' || e.key === 'Enter') && e.target instanceof HTMLButtonElement) e.preventDefault();
+        return;
+      }
       if (e.key === 'Escape') { engine.cancelPending(); return; }
       if (e.target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'BUTTON', 'SUMMARY'].includes(e.target.tagName)) return;
       const snap = engine.getView();
