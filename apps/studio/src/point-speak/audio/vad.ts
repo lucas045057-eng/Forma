@@ -21,12 +21,15 @@ export interface VadConfig {
    * from their low percentile, then are replayed, so speech that starts immediately is still detected. 0 disables it.
    */
   calibrationMs: number;
-  /** The seeded floor never exceeds this, so speech that fills the whole calibration window cannot raise it past speech. */
+  /**
+   * The seeded floor never exceeds this. −62 keeps the start threshold (seed + marginDb = −54 dBFS) below soft −52 dBFS
+   * speech that fills the whole window, yet above a steady −57 dBFS hum.
+   */
   maxSeedNoiseDb: number;
 }
 
 export const DEFAULT_VAD_CONFIG: Omit<VadConfig, 'sampleRate'> = {
-  frameMs: 10, silenceMs: 1000, minSpeechMs: 120, minLevelDb: -60, marginDb: 8, initialNoiseDb: -68, calibrationMs: 300, maxSeedNoiseDb: -55,
+  frameMs: 10, silenceMs: 1000, minSpeechMs: 120, minLevelDb: -60, marginDb: 8, initialNoiseDb: -68, calibrationMs: 300, maxSeedNoiseDb: -62,
 };
 /** Low percentile of the calibration frames used as the seeded noise floor. */
 const SEED_PERCENTILE = 0.2;
@@ -55,6 +58,8 @@ export class EnergyVad {
   }
 
   get speaking(): boolean { return this.inSpeech; }
+  /** True while the first frames are held to seed the noise floor (no speech-start can be reported yet). */
+  get calibrating(): boolean { return this.calibration !== null; }
   /** Frame just after the last voiced 10 ms frame of the current/last utterance. */
   get lastVoicedFrame(): number { return this.lastVoicedEnd; }
 

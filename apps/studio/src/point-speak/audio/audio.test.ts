@@ -186,6 +186,12 @@ describe('EnergyVad', () => {
     expect(run(parts, 0.002, { calibrationMs: 0 }).map(e => [e.type, Math.round((e.frame / rate) * 10) / 10])).toEqual([['speech-start', 0]]);
   });
 
+  it('review r2: soft −52 dBFS speech that fills the calibration window from frame 0 is still detected', () => {
+    const events = run([[1.0, 0.0036], [1.3, 0]]);
+    expect(events.map(e => e.type)).toEqual(['speech-start', 'speech-end']);
+    expect(events[0].frame).toBe(0);
+  });
+
   it('still detects speech that starts inside the calibration window, at its real start frame', () => {
     const events = run([[0.1, 0], [1.0, 0.3], [1.3, 0]]);
     expect(events.map(e => e.type)).toEqual(['speech-start', 'speech-end']);

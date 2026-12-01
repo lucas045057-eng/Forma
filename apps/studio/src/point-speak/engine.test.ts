@@ -318,6 +318,34 @@ describe('T04 round-2 tail fixes', () => {
   });
 });
 
+describe('manual seal during VAD calibration (review r2)', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+  it('keeps an Enter pressed in the first 300 ms and applies it once the replay shows speech started before it', async () => {
+    const h = harness(async req => twoColours(req, 'ready'));
+    const engine = new PointSpeakEngine(h.deps);
+    await engine.start();
+    await h.feed([[0.18, 0.3], [0.06, 0]]);
+    expect(engine.getView().turn.phase).toBe('listening'); // speech-start not reported yet
+    engine.sealManually();
+    await h.feed([[0.5, 0]]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(h.calls.requests).toHaveLength(1);
+    expect(engine.getView().last?.sealReason).toBe('manual');
+  });
+  it('drops it when speech only starts after the keypress, as before', async () => {
+    const h = harness(async req => twoColours(req, 'ready'));
+    const engine = new PointSpeakEngine(h.deps);
+    await engine.start();
+    await h.feed([[0.1, 0]]);
+    engine.sealManually();
+    await h.feed([[0.6, 0.3]]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(engine.getView().turn.phase).toBe('capturing');
+    expect(h.calls.requests).toHaveLength(0);
+  });
+});
+
 describe('unresolvedMessage (receipt for a turn that did not run)', () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); });

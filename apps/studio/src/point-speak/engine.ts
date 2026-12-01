@@ -76,6 +76,8 @@ export class PointSpeakEngine {
   private rtc: RtcHandle | null = null;
   private capture: CaptureHandle | null = null;
   private pipeline: CapturePipeline | null = null;
+  /** A 「说完」/Enter pressed while the VAD was still calibrating (see sealManually). */
+  private deferredSeal: { epochId: string; frame: number } | null = null;
   private tick: ReturnType<typeof setInterval> | null = null;
   private turnConfig: TurnConfig = { ...DEFAULT_TURN_CONFIG, sampleRate: 48_000 };
   private waiting: { toFrame: number; run: () => void } | null = null;
@@ -186,7 +188,7 @@ export class PointSpeakEngine {
     this.waiting = null;
     this.clearClarify();
     const capture = this.capture, rtc = this.rtc, session = this.session;
-    this.capture = null; this.rtc = null; this.pipeline = null; this.session = null;
+    this.capture = null; this.rtc = null; this.pipeline = null; this.session = null; this.deferredSeal = null;
     await capture?.stop().catch(() => undefined);
     await rtc?.stop().catch(() => undefined);
     if (session) await this.deps.leaveSession(session.sessionToken).catch(() => undefined);
@@ -201,9 +203,16 @@ export class PointSpeakEngine {
 
   private onPipeline(events: PipelineEvent[]): void {
     for (const e of events) {
-      if (e.type === 'epoch-change') this.dispatch(e);
+      if (e.type === 'epoch-change') { this.deferredSeal = null; this.dispatch(e); }
       else if (e.type === 'speech-start') this.dispatch({ type: 'speech-start', frame: e.frame, timeMs: this.frameTime(e.frame), epochId: e.epochId });
       else this.dispatch({ type: 'seal', frame: e.frame, reason: 'vad', epochId: e.epochId, lastVoicedFrame: e.lastVoicedFrame });
+    }
+    const d = this.deferredSeal, p = this.pipeline;
+    if (!d || !p || p.calibrating) return;
+    this.deferredSeal = null;
+    const turn = this.view.turn.turn;
+    if (d.epochId === p.epochId && this.view.turn.phase === 'capturing' && turn && turn.startFrame <= d.frame) {
+      this.dispatch({ type: 'seal', frame: d.frame, reason: 'manual', epochId: d.epochId, lastVoicedFrame: p.lastVoicedFrame });
     }
   }
 
@@ -224,7 +233,11 @@ export class PointSpeakEngine {
   sealManually(): void {
     const p = this.pipeline;
     if (!p) return;
-    this.dispatch({ type: 'seal', frame: p.ring.availableTo ?? 0, reason: 'manual', epochId: p.epochId, lastVoicedFrame: p.lastVoicedFrame });
+    const frame = p.ring.availableTo ?? 0;
+    // While the VAD still seeds its noise floor, speech-start has not been reported yet: keep the keypress and apply it
+    // once the replay shows speech started before it (onPipeline), instead of dropping it as "nothing to seal".
+    if (p.calibrating && this.view.turn.phase === 'listening') { this.deferredSeal = { epochId: p.epochId, frame }; return; }
+    this.dispatch({ type: 'seal', frame, reason: 'manual', epochId: p.epochId, lastVoicedFrame: p.lastVoicedFrame });
   }
 
   private dispatch(event: TurnEvent): TurnStep {
