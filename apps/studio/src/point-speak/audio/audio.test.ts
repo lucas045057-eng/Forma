@@ -140,15 +140,15 @@ describe('clock mapping', () => {
 
 describe('EnergyVad', () => {
   const rate = 16000;
-  const run = (parts: Array<[number, number]>) => {
-    // [seconds, amplitude]; low-level noise everywhere
+  const run = (parts: Array<[number, number]>, humAmp = 0, overrides: Partial<typeof DEFAULT_VAD_CONFIG> = {}) => {
+    // [seconds, amplitude]; low-level noise everywhere, plus an optional steady 100 Hz hum from the very start
     let frame = 0;
-    const vad = new EnergyVad({ ...DEFAULT_VAD_CONFIG, sampleRate: rate });
+    const vad = new EnergyVad({ ...DEFAULT_VAD_CONFIG, ...overrides, sampleRate: rate });
     const events: VadEvent[] = [];
     let seed = 1;
     for (const [seconds, amp] of parts) {
       const n = Math.round(rate * seconds);
-      const block = Float32Array.from({ length: n }, (_, i) => amp * Math.sin((2 * Math.PI * 220 * (frame + i)) / rate) + 0.0005 * (((seed = (seed * 16807) % 2147483647) / 2147483647) - 0.5));
+      const block = Float32Array.from({ length: n }, (_, i) => amp * Math.sin((2 * Math.PI * 220 * (frame + i)) / rate) + humAmp * Math.sin((2 * Math.PI * 100 * (frame + i)) / rate) + 0.0005 * (((seed = (seed * 16807) % 2147483647) / 2147483647) - 0.5));
       // feed in odd-sized chunks to exercise block stitching
       for (let i = 0; i < n; i += 997) events.push(...vad.process(block.subarray(i, Math.min(n, i + 997)), frame + i));
       frame += n;
@@ -173,6 +173,23 @@ describe('EnergyVad', () => {
     expect(soft.map(e => e.type)).toEqual(['speech-start', 'speech-end']);
     expect((soft[1] as Extract<VadEvent, { type: 'speech-end' }>).lastVoicedFrame / rate).toBeCloseTo(1.9, 1);
     expect(run([[0.5, 0], [1.0, 0.00089], [1.3, 0]])).toEqual([]);
+  });
+
+  it('review r1: a steady −57 dBFS hum from startup does not hold the VAD in speech past a one-second command', () => {
+    // A 0.002 sine ≈ −57 dBFS hum; −42 dBFS speech (A 0.0112) from 0.5 to 1.5 s.
+    const parts: Array<[number, number]> = [[0.5, 0], [1.0, 0.0112], [1.5, 0]];
+    const events = run(parts, 0.002);
+    expect(events.map(e => e.type)).toEqual(['speech-start', 'speech-end']);
+    expect(events[0].frame / rate).toBeCloseTo(0.5, 1);
+    expect((events[1] as Extract<VadEvent, { type: 'speech-end' }>).lastVoicedFrame / rate).toBeCloseTo(1.5, 1);
+    // Without the calibration window the hum itself starts "speech" at once and never ends within the trace.
+    expect(run(parts, 0.002, { calibrationMs: 0 }).map(e => [e.type, Math.round((e.frame / rate) * 10) / 10])).toEqual([['speech-start', 0]]);
+  });
+
+  it('still detects speech that starts inside the calibration window, at its real start frame', () => {
+    const events = run([[0.1, 0], [1.0, 0.3], [1.3, 0]]);
+    expect(events.map(e => e.type)).toEqual(['speech-start', 'speech-end']);
+    expect(events[0].frame / rate).toBeCloseTo(0.1, 1);
   });
 
   it('does not split a sentence at an 800 ms pause while the pointer moves to the next target', () => {

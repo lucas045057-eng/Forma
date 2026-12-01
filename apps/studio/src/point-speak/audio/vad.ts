@@ -14,11 +14,22 @@ export interface VadConfig {
   minLevelDb: number;
   /** Voiced when the frame is this many dB above the noise floor. */
   marginDb: number;
-  /** Starting noise-floor estimate (dBFS) before any quiet frame has been seen. */
+  /** Starting noise-floor estimate (dBFS) when no calibration window is used. */
   initialNoiseDb: number;
+  /**
+   * Calibration at start (a new EnergyVad per capture start / clock epoch): the first frames seed the noise floor
+   * from their low percentile, then are replayed, so speech that starts immediately is still detected. 0 disables it.
+   */
+  calibrationMs: number;
+  /** The seeded floor never exceeds this, so speech that fills the whole calibration window cannot raise it past speech. */
+  maxSeedNoiseDb: number;
 }
 
-export const DEFAULT_VAD_CONFIG: Omit<VadConfig, 'sampleRate'> = { frameMs: 10, silenceMs: 1000, minSpeechMs: 120, minLevelDb: -60, marginDb: 8, initialNoiseDb: -68 };
+export const DEFAULT_VAD_CONFIG: Omit<VadConfig, 'sampleRate'> = {
+  frameMs: 10, silenceMs: 1000, minSpeechMs: 120, minLevelDb: -60, marginDb: 8, initialNoiseDb: -68, calibrationMs: 300, maxSeedNoiseDb: -55,
+};
+/** Low percentile of the calibration frames used as the seeded noise floor. */
+const SEED_PERCENTILE = 0.2;
 
 export type VadEvent =
   | { type: 'speech-start'; frame: number }
@@ -29,6 +40,8 @@ export class EnergyVad {
   private pending = new Float32Array(0);
   private pendingStart = 0;
   private noiseDb: number;
+  /** Frames held until the noise floor is seeded (null once calibrated or when calibration is off). */
+  private calibration: Array<{ db: number; frame: number }> | null;
   private inSpeech = false;
   private voicedRun = 0;
   private candidateStart = 0;
@@ -38,6 +51,7 @@ export class EnergyVad {
   constructor(private readonly config: VadConfig) {
     this.frameLen = Math.max(1, Math.round((config.sampleRate * config.frameMs) / 1000));
     this.noiseDb = config.initialNoiseDb;
+    this.calibration = config.calibrationMs > 0 ? [] : null;
   }
 
   get speaking(): boolean { return this.inSpeech; }
@@ -60,11 +74,26 @@ export class EnergyVad {
       let energy = 0;
       for (let j = i; j < i + this.frameLen; j++) energy += buf[j] * buf[j];
       const db = 10 * Math.log10(energy / this.frameLen + 1e-12);
-      events.push(...this.step(db, base + i));
+      events.push(...this.feed(db, base + i));
     }
     this.pending = buf.slice(i);
     this.pendingStart = base + i;
     return events;
+  }
+
+  /**
+   * A steady hum just above minLevelDb at startup would otherwise count as speech, and the floor only creeps up
+   * +0.002 dB per voiced frame, so a turn could hit the 12 s limit before ever sealing. Seed the floor first.
+   */
+  private feed(db: number, frame: number): VadEvent[] {
+    if (!this.calibration) return this.step(db, frame);
+    this.calibration.push({ db, frame });
+    if (this.calibration.length < Math.ceil(this.config.calibrationMs / this.config.frameMs)) return [];
+    const sorted = this.calibration.map(c => c.db).sort((a, b) => a - b);
+    this.noiseDb = Math.min(sorted[Math.floor((sorted.length - 1) * SEED_PERCENTILE)], this.config.maxSeedNoiseDb);
+    const held = this.calibration;
+    this.calibration = null;
+    return held.flatMap(c => this.step(c.db, c.frame));
   }
 
   private step(db: number, frame: number): VadEvent[] {

@@ -296,8 +296,10 @@ export class PointSpeakEngine {
     if (!active || active.turnId !== turnId || active.revision !== revision) return; // late, cancelled or foreign: leave the record as ended
     // Record the evidence before dispatching, so an unresolved outcome's terminal reason is written on top of it.
     this.set({ transcript: alignment.rawTranscript, last: { ...record, alignment, finalPlan: plan, timings, outcome: plan.status } });
-    const accepted = this.dispatch({ type: 'response', turnId, revision, outcome: plan.status, message: unresolvedMessage(plan, alignment.rawTranscript) });
+    const accepted = this.dispatch({ type: 'response', turnId, revision, outcome: plan.status, message: plan.issues.join('；') || '无法确定要修改的元素或位置' });
     if (accepted.dropped) return;
+    // Visible receipt only: the exported terminal reason keeps the plan's own issue text.
+    if (plan.status === 'unresolved') this.set({ receipt: `未执行：${unresolvedMessage(plan, alignment.rawTranscript)}` });
     if (plan.status === 'ready') this.applyPlan(plan);
     else if (plan.status === 'clarify') this.openClarify(alignment);
   }

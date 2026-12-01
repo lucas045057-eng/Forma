@@ -319,6 +319,21 @@ describe('T04 round-2 tail fixes', () => {
 });
 
 describe('unresolvedMessage (receipt for a turn that did not run)', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+  it('review r1: shows the readable receipt while the exported terminal keeps the issue text', async () => {
+    const h = harness(async req => {
+      const plan = compileEditPlan({ parserSource: 'deterministic-rule', operations: [] }, [], req.scene, { turnId: req.turnId, revision: req.revision });
+      return { ...twoColours(req, 'ready'), plan, rawTranscript: '这个改', normalizedTranscript: '这个改' };
+    });
+    const engine = new PointSpeakEngine(h.deps);
+    await engine.start();
+    await h.feed([[0.5, 0], [1, 0.3], [1.2, 0]]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(engine.getView().receipt).toBe('未执行：未识别到完整改色或移动指令（听到了：『这个改』），请完整说完后再停顿或按 Enter');
+    expect(engine.getView().last?.terminal).toBe('intent has no operations');
+  });
+
   const noOps = { intent: { operations: [], parserSource: 'deterministic-rule' as const }, issues: ['intent has no operations'] };
   it('quotes what was heard instead of the internal "intent has no operations"', () => {
     expect(unresolvedMessage(noOps, ' 这个改 ')).toBe('未识别到完整改色或移动指令（听到了：『这个改』），请完整说完后再停顿或按 Enter');
