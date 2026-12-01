@@ -450,9 +450,10 @@ POINT_SPEAK_CONFIG_VERSION=v1
 # 2. 按 M0 实测锁定的主链路按需配置（可复用同一家供应商 Key，无需凑齐三套）
 # 若采用路径 II 词时间旁路（如 Gemini 3.5 Transcribe）：
 TIMING_PROVIDER=gemini
-TIMING_MODEL=gemini-3.5-transcribe
+# TIMING_MODEL 留空即按 provider 取默认值（gemini → gemini-3.5-transcribe，deepgram → nova-3）；切换 provider 时勿保留另一家的模型名
+# TIMING_MODEL=gemini-3.5-transcribe
 GEMINI_API_KEY=
-# 或 Deepgram 预录 REST（TIMING_MODEL 未设置时默认 nova-3）：
+# 或 Deepgram 预录 REST：
 # TIMING_PROVIDER=deepgram
 # DEEPGRAM_API_KEY=
 # DEEPGRAM_API_BASE_URL=https://api.deepgram.com/v1

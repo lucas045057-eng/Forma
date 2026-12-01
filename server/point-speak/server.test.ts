@@ -20,6 +20,7 @@ import {
   TRANSIENT_RETRY_BACKOFF_MS,
 } from './timing-provider.ts';
 import { MAX_WAV_BYTES } from './wav-check.ts';
+import { extractMentions, providerWordsToSpans } from '@spatial/shared/point-speak';
 
 function baseEnv(overrides: Partial<PointSpeakEnv> = {}): PointSpeakEnv {
   return {
@@ -767,14 +768,18 @@ describe('timing provider: Deepgram Nova-3 pre-recorded REST (TIMING_PROVIDER=de
     const bytes = Buffer.from(parsed.normalizedTranscript, 'utf8');
     for (const w of parsed.words) expect(bytes.subarray(w.startIndex!, w.endIndex!).toString('utf8')).toBe(w.text);
     expect(parsed.words.map(w => [w.text, w.startIndex, w.endIndex, w.startOffsetMs, w.endOffsetMs])).toEqual([
-      ['这', 0, 3, 200, 300], ['个', 3, 6, 300, 400], ['改成', 6, 12, 400, 600], ['红色，', 12, 21, 600, 800],
-      ['这个', 21, 27, 1120, 1300], ['改成', 27, 33, 1300, 1500], ['蓝色。', 33, 42, 1500, 1700],
+      ['这', 0, 3, 200, 300], ['个', 3, 6, 300, 400], ['改成', 6, 12, 400, 600], ['红色', 12, 18, 600, 800],
+      ['这个', 21, 27, 1120, 1300], ['改成', 27, 33, 1300, 1500], ['蓝色', 33, 39, 1500, 1700],
     ]);
     expect(parsed.warnings).toEqual([]);
     // Latin words keep their separating space (and its byte); a word without times keeps null offsets, never 0.
     const mixed = parseDeepgramPayload({ results: { channels: [{ alternatives: [{ transcript: 'OK Google 这个', words: [dgWord('OK', 0.1, 0.2), dgWord('Google', 0.2, 0.5), { word: '这个' }] }] }] } })!;
     expect(mixed.normalizedTranscript).toBe('OK Google这个');
     expect(mixed.words.map(w => [w.startIndex, w.endIndex, w.startOffsetMs])).toEqual([[0, 2, 100], [3, 9, 200], [9, 15, null]]);
+    // review r1: a standalone symbol joins without a space (「50%这个」), and byte spans stay exact.
+    const percent = parseDeepgramPayload({ results: { channels: [{ alternatives: [{ transcript: '50 % 这个', words: [dgWord('50', 0.1, 0.3), dgWord('%', 0.3, 0.4), dgWord('这个', 0.5, 0.7)] }] }] } })!;
+    expect(percent.normalizedTranscript).toBe('50%这个');
+    expect(percent.words.map(w => [w.text, w.startIndex, w.endIndex])).toEqual([['50', 0, 2], ['%', 2, 3], ['这个', 3, 9]]);
     // Silence and a transcript without words[] are reported, and a payload with no alternative is rejected.
     expect(parseDeepgramPayload({ results: { channels: [{ alternatives: [{ transcript: '', words: [] }] }] } })?.warnings).toEqual(['未识别到有效语音文本']);
     expect(parseDeepgramPayload({ results: { channels: [{ alternatives: [{ transcript: '这 个 改成 红色', words: [] }] }] } })).toMatchObject({ normalizedTranscript: '这个改成红色', warnings: ['转写结果未返回词级时间戳'] });
@@ -811,6 +816,29 @@ describe('timing provider: Deepgram Nova-3 pre-recorded REST (TIMING_PROVIDER=de
     // ±uncertainty is never narrower than the 50 ms quantum floor, despite millisecond-precise float seconds.
     for (const m of data.mentions as Array<{ uncertaintyMs: number }>) expect(m.uncertaintyMs).toBeGreaterThanOrEqual(25);
     expect(JSON.stringify(data)).not.toContain(DG_KEY);
+  });
+
+  it('review r1: a leading quote in punctuated_word stays in the transcript but does not delay the mention onset', () => {
+    const quoted = parseDeepgramPayload({ results: { channels: [{ alternatives: [{ transcript: '“这个 改成 红色”', words: [
+      dgWord('这个', 0.8, 1.1, '“这个'), dgWord('改成', 1.1, 1.3), dgWord('红色', 1.3, 1.6, '红色”'),
+    ] }] }] } })!;
+    expect(quoted.normalizedTranscript).toBe('“这个改成红色”');
+    expect(quoted.words.map(w => [w.text, w.startIndex, w.endIndex])).toEqual([['这个', 3, 9], ['改成', 9, 15], ['红色', 15, 21]]);
+    const { spans, warnings } = providerWordsToSpans(quoted.normalizedTranscript, quoted.words);
+    expect(warnings).toEqual([]);
+    const mentions = extractMentions(quoted.normalizedTranscript, spans, { turnId: 't', revision: 0, quantumMs: 50 });
+    expect(mentions.map(m => [m.text, m.startTimeMs])).toEqual([['这个', 800]]);
+  });
+
+  it('review r1: refuses a 200 reply whose transcript echoes the configured key, without returning it', async () => {
+    const env = dgEnv();
+    const echo = { results: { channels: [{ alternatives: [{ transcript: `这个 ${DG_KEY}`, words: [dgWord('这个', 0.2, 0.4), dgWord(DG_KEY, 0.4, 0.9)] }] }] } };
+    const res = await withFetch((async () => new Response(JSON.stringify(echo))) as typeof fetch,
+      () => runAlignAndEdit(alignRequest(env), { env, now: () => 5000 }));
+    expect(res.status).toBe(502);
+    const text = await res.text();
+    expect(JSON.parse(text)).toEqual({ code: 'TIMING_INVALID_RESPONSE', message: '词时间转写响应包含服务端密钥，已拒绝' });
+    expect(text).not.toContain(DG_KEY.slice(0, 16));
   });
 
   it('keeps the quantum at or above 50 ms for millisecond-precise word times', async () => {

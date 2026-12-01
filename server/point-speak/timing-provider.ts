@@ -2,7 +2,7 @@
 // pre-recorded REST (TIMING_PROVIDER=deepgram). Preserves exact UTF-8 byte offsets and keeps missing offsets as null.
 import type { AudioClipMeta } from '@spatial/shared/deixis';
 import type { ProviderWord } from '@spatial/shared/point-speak';
-import { isLoopbackUrl, missingNames, type PointSpeakEnv } from './env.ts';
+import { collectEnvSecrets, isLoopbackUrl, missingNames, type PointSpeakEnv } from './env.ts';
 import { ServerHttpError } from './http.ts';
 import type { Redactor } from './redact.ts';
 
@@ -270,11 +270,17 @@ const HAN = /\p{Script=Han}/u;
 const CJK_PUNCT = /[　-〿＀-￯‘’“”…—]/u;
 const isCjk = (ch: string) => HAN.test(ch) || CJK_PUNCT.test(ch);
 
-/** Deepgram separates Chinese words with ASCII spaces; two pieces keep a space only when neither boundary is CJK. */
+const WORD_CHAR = /[\p{L}\p{N}]/u;
+const isSpacedWordChar = (ch: string) => WORD_CHAR.test(ch) && !isCjk(ch);
+
+/**
+ * Deepgram separates Chinese words with ASCII spaces. Two pieces keep a space only between non-CJK letters/digits
+ * (「OK Google」); CJK, punctuation and symbols join directly (「50%这个」, 「红色，」).
+ */
 function joinNeedsSpace(prev: string, next: string): boolean {
   const a = [...prev].at(-1);
   const b = [...next][0];
-  return a !== undefined && b !== undefined && !isCjk(a) && !isCjk(b);
+  return a !== undefined && b !== undefined && isSpacedWordChar(a) && isSpacedWordChar(b);
 }
 
 /** Drops ASCII spaces next to CJK characters (for a transcript that came back without words[]). */
@@ -307,15 +313,21 @@ export function parseDeepgramPayload(json: unknown): {
   for (const item of Array.isArray(alt.words) ? alt.words : []) {
     if (!item || typeof item !== 'object') continue;
     const w = item as { word?: unknown; punctuated_word?: unknown; start?: unknown; end?: unknown };
-    const text = (typeof w.punctuated_word === 'string' && w.punctuated_word.trim() ? w.punctuated_word : typeof w.word === 'string' ? w.word : '').trim();
-    if (!text) continue;
-    if (joinNeedsSpace(normalized, text)) normalized += ' ';
-    const startIndex = Buffer.byteLength(normalized, 'utf8');
-    normalized += text;
+    const bare = typeof w.word === 'string' ? w.word.trim() : '';
+    const piece = (typeof w.punctuated_word === 'string' && w.punctuated_word.trim() ? w.punctuated_word : bare).trim();
+    if (!piece) continue;
+    if (joinNeedsSpace(normalized, piece)) normalized += ' ';
+    // The timed span covers the spoken word only: punctuation around it (「“这个」, 「红色，」) stays in the transcript
+    // but must not stretch the word's time (a leading quote would push 「这」's onset later). If smart_format rewrote
+    // the word so it no longer appears inside the punctuated form, the whole piece carries the time.
+    const at = bare ? piece.indexOf(bare) : -1;
+    const text = at >= 0 ? bare : piece;
+    const startIndex = Buffer.byteLength(normalized + piece.slice(0, Math.max(at, 0)), 'utf8');
+    normalized += piece;
     words.push({
       text,
       startIndex,
-      endIndex: Buffer.byteLength(normalized, 'utf8'),
+      endIndex: startIndex + Buffer.byteLength(text, 'utf8'),
       startOffsetMs: secondsToMs(w.start),
       endOffsetMs: secondsToMs(w.end),
     });
@@ -353,6 +365,13 @@ export function createDeepgramTimingProvider(
 
     const parsed = parseDeepgramPayload(parseJsonOrNull(rawText));
     if (!parsed) throw new ServerHttpError(502, 'TIMING_INVALID_RESPONSE', '词时间转写返回了无效的响应格式');
+    // The transcript is returned to the browser and exported in traces: a reply that echoes a configured secret
+    // (e.g. a misbehaving proxy) is refused rather than passed on.
+    const secrets = collectEnvSecrets(env);
+    const texts = [parsed.rawTranscript, parsed.normalizedTranscript, ...parsed.words.map(w => w.text)];
+    if (texts.some(t => secrets.some(s => t.includes(s)))) {
+      throw new ServerHttpError(502, 'TIMING_INVALID_RESPONSE', '词时间转写响应包含服务端密钥，已拒绝');
+    }
 
     const providerName = isLoopbackUrl(apiBase) ? 'synthetic-deepgram' : 'deepgram';
     const redactedEvents = [
