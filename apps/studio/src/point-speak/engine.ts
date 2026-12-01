@@ -296,7 +296,7 @@ export class PointSpeakEngine {
     if (!active || active.turnId !== turnId || active.revision !== revision) return; // late, cancelled or foreign: leave the record as ended
     // Record the evidence before dispatching, so an unresolved outcome's terminal reason is written on top of it.
     this.set({ transcript: alignment.rawTranscript, last: { ...record, alignment, finalPlan: plan, timings, outcome: plan.status } });
-    const accepted = this.dispatch({ type: 'response', turnId, revision, outcome: plan.status, message: plan.issues.join('；') || '无法确定要修改的元素或位置' });
+    const accepted = this.dispatch({ type: 'response', turnId, revision, outcome: plan.status, message: unresolvedMessage(plan, alignment.rawTranscript) });
     if (accepted.dropped) return;
     if (plan.status === 'ready') this.applyPlan(plan);
     else if (plan.status === 'clarify') this.openClarify(alignment);
@@ -360,6 +360,20 @@ function candidateVisuals(pending: PendingTurn): Pick<EngineView, 'highlights' |
   const highlights = open.flatMap(b => b.alternatives.flatMap(a => (a.kind === 'element' ? [a.elementId] : [])));
   const landing = open.flatMap(b => b.alternatives.flatMap(a => (a.kind === 'location' ? [{ elementId: '', requestedPoint: a.point, center: a.point, clamped: false }] : [])));
   return { highlights, landing };
+}
+
+/**
+ * Why a turn did not run, in words the user can act on. When no edit command was recognised (often a VAD cut after
+ * 「这个改」), quote what was heard instead of the internal 'intent has no operations'; other issues stay as they are.
+ */
+export function unresolvedMessage(plan: Pick<EditPlan, 'intent' | 'issues'>, rawTranscript: string): string {
+  if (plan.intent.operations.length === 0) {
+    const heard = rawTranscript.trim();
+    return heard
+      ? `未识别到完整改色或移动指令（听到了：『${heard.length > 24 ? `${heard.slice(0, 24)}…` : heard}』），请完整说完后再停顿或按 Enter`
+      : '没有听清指令，请完整说完后再停顿或按 Enter';
+  }
+  return plan.issues.join('；') || '无法确定要修改的元素或位置';
 }
 
 export function describeReceipt(receipt: ExecutionReceipt): string {

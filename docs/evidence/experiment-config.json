@@ -7,7 +7,7 @@
   "maxRequestBytes": 2097152,
   "ringBufferSeconds": 20,
   "pointerHistorySeconds": 30,
-  "vadSilenceMs": 600,
+  "vadSilenceMs": 1000,
   "preRollMs": 200,
   "postRollMs": 150,
   "lookbackMs": 1500,

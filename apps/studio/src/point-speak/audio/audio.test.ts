@@ -156,16 +156,30 @@ describe('EnergyVad', () => {
     return events;
   };
 
-  it('finds one utterance and seals after 600 ms of silence', () => {
-    const events = run([[0.5, 0], [1.0, 0.3], [1.0, 0]]);
+  it('finds one utterance and seals after 1000 ms of silence', () => {
+    const events = run([[0.5, 0], [1.0, 0.3], [1.3, 0]]);
     expect(events.map(e => e.type)).toEqual(['speech-start', 'speech-end']);
     expect(events[0].frame / rate).toBeCloseTo(0.5, 1);
     const end = events[1] as Extract<VadEvent, { type: 'speech-end' }>;
     expect(end.lastVoicedFrame / rate).toBeCloseTo(1.5, 1);
-    expect((end.frame - end.lastVoicedFrame) / rate).toBeGreaterThanOrEqual(0.6);
+    expect((end.frame - end.lastVoicedFrame) / rate).toBeGreaterThanOrEqual(1.0);
+    // …and does not seal yet after only 900 ms of silence.
+    expect(run([[0.5, 0], [1.0, 0.3], [0.9, 0]]).map(e => e.type)).toEqual(['speech-start']);
+  });
+
+  it('keeps soft syllables around −52 dBFS voiced (live laptop mic), but not a −64 dBFS hiss', () => {
+    // Sine RMS dBFS = 20·log10(A/√2): A 0.0036 ≈ −51.9 dBFS, A 0.00089 ≈ −64 dBFS.
+    const soft = run([[0.5, 0], [0.4, 0.02], [0.6, 0.0036], [0.4, 0.02], [1.3, 0]]);
+    expect(soft.map(e => e.type)).toEqual(['speech-start', 'speech-end']);
+    expect((soft[1] as Extract<VadEvent, { type: 'speech-end' }>).lastVoicedFrame / rate).toBeCloseTo(1.9, 1);
+    expect(run([[0.5, 0], [1.0, 0.00089], [1.3, 0]])).toEqual([]);
+  });
+
+  it('does not split a sentence at an 800 ms pause while the pointer moves to the next target', () => {
+    expect(run([[0.3, 0], [0.5, 0.3], [0.8, 0], [0.6, 0.3], [1.3, 0]]).map(e => e.type)).toEqual(['speech-start', 'speech-end']);
   });
 
   it('does not split 「这个……改成红色」 at a 400 ms thinking pause', () => {
-    expect(run([[0.3, 0], [0.4, 0.3], [0.4, 0], [0.6, 0.3], [0.8, 0]]).map(e => e.type)).toEqual(['speech-start', 'speech-end']);
+    expect(run([[0.3, 0], [0.4, 0.3], [0.4, 0], [0.6, 0.3], [1.3, 0]]).map(e => e.type)).toEqual(['speech-start', 'speech-end']);
   });
 });

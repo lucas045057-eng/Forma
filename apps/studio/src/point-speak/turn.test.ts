@@ -40,7 +40,7 @@ describe('turn coordinator', () => {
     expect(over.state).toMatchObject({ phase: 'listening', turn: null, lastOutcome: { kind: 'cancelled', message: expect.stringMatching(/重说/) } });
     // Round-2 race: a manual seal at the same point must not submit 12.045 s either.
     expect(step(capturing, seal(578_176, 'manual', 'e0', 578_176)).effects).toEqual([]);
-    // 11.5 s of speech followed by the VAD's 600 ms silence wait is within the limit for both paths.
+    // 11.5 s of speech followed by the VAD's silence wait is within the limit for both paths (only voiced time counts).
     expect(step(capturing, { type: 'tick', frame: 48_000 * 12.1, epochId: 'e0', lastVoicedFrame: 48_000 * 11.5 }).dropped).toBe('within limit');
     expect(step(capturing, seal(48_000 * 12.1, 'vad', 'e0', 48_000 * 11.5)).effects).toHaveLength(1);
   });

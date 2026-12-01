@@ -1,6 +1,7 @@
 // Energy VAD on 10 ms frames with an adaptive noise floor. It only finds utterance boundaries (TechStack §5.3);
-// word times always come from the timing provider. Silence 600 ms seals by default; a manual "说完" seal and the
-// 12 s maximum are handled by the turn coordinator, which also guarantees a turn seals only once.
+// word times always come from the timing provider. Silence 1000 ms seals by default (live trials: 600 ms and a
+// −50 dBFS floor cut real laptop-mic speech after 「这个改」, whose soft syllables sat at −51 ~ −55 dBFS); a manual
+// "说完"/Enter seal and the 12 s maximum are handled by the turn coordinator, which guarantees a turn seals only once.
 
 export interface VadConfig {
   sampleRate: number;
@@ -13,9 +14,11 @@ export interface VadConfig {
   minLevelDb: number;
   /** Voiced when the frame is this many dB above the noise floor. */
   marginDb: number;
+  /** Starting noise-floor estimate (dBFS) before any quiet frame has been seen. */
+  initialNoiseDb: number;
 }
 
-export const DEFAULT_VAD_CONFIG: Omit<VadConfig, 'sampleRate'> = { frameMs: 10, silenceMs: 600, minSpeechMs: 120, minLevelDb: -50, marginDb: 10 };
+export const DEFAULT_VAD_CONFIG: Omit<VadConfig, 'sampleRate'> = { frameMs: 10, silenceMs: 1000, minSpeechMs: 120, minLevelDb: -60, marginDb: 8, initialNoiseDb: -68 };
 
 export type VadEvent =
   | { type: 'speech-start'; frame: number }
@@ -25,7 +28,7 @@ export class EnergyVad {
   private readonly frameLen: number;
   private pending = new Float32Array(0);
   private pendingStart = 0;
-  private noiseDb = -60;
+  private noiseDb: number;
   private inSpeech = false;
   private voicedRun = 0;
   private candidateStart = 0;
@@ -34,6 +37,7 @@ export class EnergyVad {
 
   constructor(private readonly config: VadConfig) {
     this.frameLen = Math.max(1, Math.round((config.sampleRate * config.frameMs) / 1000));
+    this.noiseDb = config.initialNoiseDb;
   }
 
   get speaking(): boolean { return this.inSpeech; }

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { compileEditPlan } from '@spatial/shared/point-speak';
 import type { AlignmentResponse, Binding, StructuredIntent } from '@spatial/shared/deixis';
-import { PointSpeakEngine, type EngineDeps } from './engine.ts';
+import { PointSpeakEngine, unresolvedMessage, type EngineDeps } from './engine.ts';
 import { PointSpeakApiError, alignAndEdit, type AlignRequest, type SessionInfo } from './api.ts';
 import type { RtcState } from './agora-transport.ts';
 import type { CaptureBlock } from './audio/capture-worklet.ts';
@@ -315,5 +315,18 @@ describe('T04 round-2 tail fixes', () => {
     expect(last.sceneAfter).toMatchObject({ version: 1 });
     expect(last.sceneAfter!.elements.find(e => e.id === 'btn-save')!.background).toBe('#d64541');
     expect(engine.getView().scene.current.version).toBe(2);
+  });
+});
+
+describe('unresolvedMessage (receipt for a turn that did not run)', () => {
+  const noOps = { intent: { operations: [], parserSource: 'deterministic-rule' as const }, issues: ['intent has no operations'] };
+  it('quotes what was heard instead of the internal "intent has no operations"', () => {
+    expect(unresolvedMessage(noOps, ' 这个改 ')).toBe('未识别到完整改色或移动指令（听到了：『这个改』），请完整说完后再停顿或按 Enter');
+    expect(unresolvedMessage(noOps, '')).toBe('没有听清指令，请完整说完后再停顿或按 Enter');
+    expect(unresolvedMessage(noOps, '这'.repeat(30))).toContain(`『${'这'.repeat(24)}…』`);
+  });
+  it('keeps the plan issues when an edit command was recognised', () => {
+    const withOps = { intent: { operations: [{ kind: 'set_background' as const, targetMentionId: 't1:m1', color: 'red' }], parserSource: 'deterministic-rule' as const }, issues: ['t1:m1 is unresolved: no element'] };
+    expect(unresolvedMessage(withOps, '这个改成红色')).toBe('t1:m1 is unresolved: no element');
   });
 });
