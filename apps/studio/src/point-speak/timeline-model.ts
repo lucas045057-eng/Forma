@@ -2,17 +2,17 @@
 // track, pointer stays on elements A–F on the lower track, and one link per bound mention. It only reads what the
 // turn already recorded (alignment mentions, the plan's bindings, the submitted pointer window) and never feeds back
 // into binding or the exported trace. Returns null when the turn has nothing time-aligned to draw.
-import type { Binding, EditPlan, Mention, PointerSample } from '@spatial/shared/deixis';
+import type { Binding, EditPlan, Mention, PointerSample, ScenePoint } from '@spatial/shared/deixis';
 
 export interface TimelineMention { id: string; text: string; role: Mention['role']; onsetMs: number; uncertaintyMs: number }
-export interface TimelineStay { elementId: string; fromMs: number; toMs: number }
+export interface TimelineStay { elementId: string; fromMs: number; toMs: number; seqs: number[] }
 export interface TimelineLink {
   mentionId: string;
   onsetMs: number;
   /** Where the link lands on the pointer track. */
   atMs: number;
   target: { kind: 'element'; elementId: string } | { kind: 'location' };
-  /** true when the pointer was already on the bound element at the onset; false = recovered from the lookback. */
+  /** true when the pointer was already on the bound target at the onset; false = recovered from cited lookback evidence. */
   atOnset: boolean;
 }
 export interface TimelineModel { fromMs: number; toMs: number; mentions: TimelineMention[]; stays: TimelineStay[]; links: TimelineLink[]; unbound: string[] }
@@ -28,7 +28,8 @@ function stateAt(samples: readonly PointerSample[], t: number): PointerSample | 
   return found;
 }
 
-/** Uninterrupted stays on an element, clipped to [from, to]. Blank space and outside-canvas time are gaps. */
+/** Uninterrupted stays on an element, clipped to [from, to], with the samples they are made of. Blank space and
+ * outside-canvas time are gaps. */
 export function pointerStays(samples: readonly PointerSample[], fromMs: number, toMs: number): TimelineStay[] {
   const out: TimelineStay[] = [];
   samples.forEach((s, i) => {
@@ -37,10 +38,24 @@ export function pointerStays(samples: readonly PointerSample[], fromMs: number, 
     const end = Math.min(i + 1 < samples.length ? samples[i + 1].timeMs : toMs, toMs);
     if (end <= start) return;
     const prev = out[out.length - 1];
-    if (prev && prev.elementId === s.elementId && prev.toMs === start) prev.toMs = end;
-    else out.push({ elementId: s.elementId, fromMs: start, toMs: end });
+    if (prev && prev.elementId === s.elementId && prev.toMs === start) { prev.toMs = end; prev.seqs.push(s.seq); }
+    else out.push({ elementId: s.elementId, fromMs: start, toMs: end, seqs: [s.seq] });
   });
   return out;
+}
+
+const samePoint = (a: ScenePoint | null | undefined, b: ScenePoint) => !!a && Math.hypot(a.x - b.x, a.y - b.y) < 1;
+
+/**
+ * Where a lookback hit's link lands: only on pointer evidence the binding itself cites (evidenceSeqs), preferring the
+ * latest evidence at or before the onset, so a link never points at a later return to the same target. null = the
+ * evidence is not on screen, and no link is drawn rather than a misleading one.
+ */
+function evidenceTime(spans: ReadonlyArray<{ fromMs: number; toMs: number }>, onsetMs: number): number | null {
+  const before = spans.filter(s => s.fromMs <= onsetMs).sort((a, b) => b.toMs - a.toMs)[0];
+  if (before) return Math.min(onsetMs, before.toMs);
+  const after = [...spans].sort((a, b) => a.fromMs - b.fromMs)[0];
+  return after ? after.fromMs : null;
 }
 
 export function buildTimeline(input: {
@@ -56,11 +71,12 @@ export function buildTimeline(input: {
   const samples = input.pointer.filter(s => s.sceneVersion === input.sceneVersion).sort((a, b) => a.timeMs - b.timeMs || a.seq - b.seq);
   if (mentions.length === 0 || samples.length === 0) return null;
 
-  // Show the bounded-lookback span before the first mention (not the whole pointer lead) up to the end of the turn.
+  // Show the bounded-lookback span before the first mention (not the whole pointer lead) up to the end of the turn,
+  // never past the recorded turn window.
   const firstMs = Math.min(...mentions.map(m => m.onsetMs - m.uncertaintyMs));
   const lastMs = Math.max(...mentions.map(m => m.onsetMs + m.uncertaintyMs));
   const fromMs = Math.max(firstMs - LOOKBACK_SPAN_MS, input.window?.from ?? -Infinity);
-  const toMs = Math.max(lastMs + PAD_MS, Math.min(input.window?.to ?? -Infinity, lastMs + TAIL_MAX_MS));
+  const toMs = input.window ? Math.max(lastMs, Math.min(input.window.to, lastMs + TAIL_MAX_MS)) : lastMs + PAD_MS;
   const stays = pointerStays(samples, fromMs, toMs);
 
   const bindings = new Map<string, Binding>((input.plan?.bindings ?? []).map(b => [b.mentionId, b]));
@@ -69,20 +85,27 @@ export function buildTimeline(input: {
   for (const m of mentions) {
     const b = bindings.get(m.id);
     if (!b || b.status !== 'resolved') { unbound.push(m.id); continue; }
+    const evidence = new Set(b.evidenceSeqs);
+    const atOnsetSample = stateAt(samples, m.onsetMs);
     if (b.target.kind === 'location') {
-      links.push({ mentionId: m.id, onsetMs: m.onsetMs, atMs: m.onsetMs, target: { kind: 'location' }, atOnset: stateAt(samples, m.onsetMs)?.point != null });
+      const point = b.target.point;
+      if (samePoint(atOnsetSample?.point, point)) {
+        links.push({ mentionId: m.id, onsetMs: m.onsetMs, atMs: m.onsetMs, target: { kind: 'location' }, atOnset: true });
+        continue;
+      }
+      const spans = samples.flatMap((s, i) => (evidence.has(s.seq) && samePoint(s.point, point)
+        ? [{ fromMs: s.timeMs, toMs: Math.min(i + 1 < samples.length ? samples[i + 1].timeMs : toMs, toMs) }] : []));
+      const atMs = evidenceTime(spans, m.onsetMs);
+      if (atMs !== null) links.push({ mentionId: m.id, onsetMs: m.onsetMs, atMs, target: { kind: 'location' }, atOnset: false });
       continue;
     }
     const id = b.target.elementId;
-    // Land on the stay of the bound element closest to the onset (inside it when the onset hit it directly).
-    let atMs = m.onsetMs;
-    let best = Infinity;
-    for (const s of stays) {
-      if (s.elementId !== id) continue;
-      const x = Math.min(Math.max(m.onsetMs, s.fromMs), s.toMs);
-      if (Math.abs(x - m.onsetMs) < best) { best = Math.abs(x - m.onsetMs); atMs = x; }
+    if (atOnsetSample?.elementId === id) {
+      links.push({ mentionId: m.id, onsetMs: m.onsetMs, atMs: m.onsetMs, target: { kind: 'element', elementId: id }, atOnset: true });
+      continue;
     }
-    links.push({ mentionId: m.id, onsetMs: m.onsetMs, atMs, target: { kind: 'element', elementId: id }, atOnset: stateAt(samples, m.onsetMs)?.elementId === id });
+    const atMs = evidenceTime(stays.filter(s => s.elementId === id && s.seqs.some(q => evidence.has(q))), m.onsetMs);
+    if (atMs !== null) links.push({ mentionId: m.id, onsetMs: m.onsetMs, atMs, target: { kind: 'element', elementId: id }, atOnset: false });
   }
   return { fromMs, toMs, mentions, stays, links, unbound };
 }
