@@ -115,6 +115,8 @@ describe('resolveMentions', () => {
     // Same hand-over through a short blank gap between A and B.
     const gap = track([[0, 'btn-buy'], [1200, null], [1350, 'btn-save']]);
     expect(targets(resolveMentions(fast, gap, scene, lookback))).toEqual(['btn-buy', 'btn-save']);
+    // review r2: mentions sharing an onset all see the same strictly earlier mention.
+    expect(targets(resolveMentions([...fast, mention(3, 'ENTITY', 1500)], h, scene, lookback))).toEqual(['btn-buy', 'btn-save', 'btn-save']);
   });
 
   it('SC-03 guard: a single 这个 after the same A → B sweep stays ambiguous, and a new dwell after the first onset still conflicts', () => {
