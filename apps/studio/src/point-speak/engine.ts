@@ -39,6 +39,10 @@ export type Connection = 'idle' | 'starting' | 'live' | 'stopping' | 'error';
 export type InputMode = 'auto' | 'ptt';
 /** A push-to-talk press shorter than this is taken as accidental and dropped silently. */
 export const PTT_MIN_HOLD_MS = 200;
+/** Which input holds a push-to-talk turn: only its own release (or a blur / hidden page: 'any') ends it. */
+export type PttInput = 'key' | 'pointer';
+/** A sealed turn whose post-roll audio has not arrived after this long is cancelled (the capture stream stalled). */
+const POST_ROLL_WAIT_MS = 1500;
 
 export interface TurnRecord {
   turnId: string;
@@ -89,10 +93,10 @@ export class PointSpeakEngine {
   /** A 「说完」/Enter pressed while the VAD was still calibrating (see sealManually). */
   private deferredSeal: { epochId: string; frame: number } | null = null;
   /** The push-to-talk press in progress (Space or 按住说话 held). */
-  private ptt: { at: number } | null = null;
+  private ptt: { at: number; input: PttInput } | null = null;
   private tick: ReturnType<typeof setInterval> | null = null;
   private turnConfig: TurnConfig = { ...DEFAULT_TURN_CONFIG, sampleRate: 48_000 };
-  private waiting: { toFrame: number; run: () => void } | null = null;
+  private waiting: { toFrame: number; run: () => void; since: number } | null = null;
   private inflight: AbortController | null = null;
   private clarifyTimer: ReturnType<typeof setTimeout> | null = null;
   private landingTimer: ReturnType<typeof setTimeout> | null = null;
@@ -240,6 +244,7 @@ export class PointSpeakEngine {
     const change = p.sampleClock(() => c.context.currentTime, () => this.deps.now());
     if (change) this.dispatch(change);
     this.dispatch({ type: 'tick', frame: p.ring.availableTo ?? 0, epochId: p.epochId, lastVoicedFrame: p.lastVoicedFrame });
+    if (this.waiting && this.deps.now() - this.waiting.since > POST_ROLL_WAIT_MS) this.dispatch({ type: 'cancel', message: '音频中断，未能录完这一句，请重说' });
   }
 
   /** The 「说完」 button / Enter (auto mode only: a push-to-talk turn is sealed by its release). */
@@ -253,44 +258,37 @@ export class PointSpeakEngine {
     this.dispatch({ type: 'seal', frame, reason: 'manual', epochId: p.epochId, lastVoicedFrame: p.lastVoicedFrame });
   }
 
-  /**
-   * Switches auto ↔ push-to-talk. An unsealed capture belongs to the old mode and is cancelled quietly (no receipt);
-   * a sent request or an open clarification goes on untouched — only the preference changes.
-   */
+  /** Auto ↔ push-to-talk: an unsealed capture is cancelled quietly; a sent request or a clarification goes on. */
   setInputMode(mode: InputMode): void {
     if (mode === this.view.inputMode) return;
     this.ptt = null; this.deferredSeal = null;
     this.pipeline?.resetVad(); // a half-heard VAD utterance must not carry over into the other mode
     this.set({ inputMode: mode, status: statusFor(this.view.turn.phase, mode) });
-    if (this.view.turn.phase === 'capturing') {
-      this.dispatch({ type: 'cancel', message: `已切换为${mode === 'ptt' ? '按住空格说' : '自动听写'}` });
-      this.set({ receipt: '' });
-    }
+    if (this.view.turn.phase !== 'capturing') return;
+    this.dispatch({ type: 'cancel', message: `已切换为${mode === 'ptt' ? '按住空格说' : '自动听写'}` });
+    this.set({ receipt: '' });
   }
 
+  get pttHolding(): boolean { return this.ptt !== null; }
+
   /** Push-to-talk press (Space down / 按住说话): opens a turn at the current frame, whatever the VAD hears. */
-  pttPress(): void {
+  pttPress(input: PttInput = 'key'): void {
     const p = this.pipeline;
     if (!p || this.ptt || this.view.connection !== 'live' || this.view.inputMode !== 'ptt' || this.view.turn.phase !== 'listening') return;
     const frame = p.ring.availableTo ?? 0;
     const step = this.dispatch({ type: 'speech-start', frame, timeMs: this.frameTime(frame), epochId: p.epochId, source: 'ptt' });
-    if (!step.dropped) this.ptt = { at: this.deps.now() };
+    if (!step.dropped) this.ptt = { at: this.deps.now(), input };
   }
 
-  /**
-   * Push-to-talk release (Space up, button up/cancel, window blur, page hidden): seals at the release frame, so the
-   * clip is [press − pre-roll, release + post-roll]. A press shorter than PTT_MIN_HOLD_MS is dropped silently.
-   */
-  pttRelease(): void {
+  /** Release (Space/button up; 'any' = blur, hidden page): seals at the release frame; < PTT_MIN_HOLD_MS is dropped. */
+  pttRelease(input: PttInput | 'any' = 'any'): void {
     const press = this.ptt, p = this.pipeline, turn = this.view.turn.turn;
+    if (!press || (input !== 'any' && input !== press.input)) return; // e.g. a Space keyup while the mouse holds
     this.ptt = null;
-    if (!press || !p || !turn || turn.source !== 'ptt' || this.view.turn.phase !== 'capturing') return;
-    if (this.deps.now() - press.at < PTT_MIN_HOLD_MS) {
-      this.dispatch({ type: 'cancel', message: '按住时间太短，已忽略' });
-      this.set({ receipt: '' });
-      return;
-    }
-    const frame = Math.max(p.ring.availableTo ?? 0, turn.startFrame + 1);
+    if (!p || !turn || turn.source !== 'ptt' || this.view.turn.phase !== 'capturing') return;
+    if (this.deps.now() - press.at < PTT_MIN_HOLD_MS) { this.dispatch({ type: 'cancel', message: '按住时间太短，已忽略' }); this.set({ receipt: '' }); return; }
+    const frame = p.ring.availableTo ?? 0;
+    if (frame <= turn.startFrame) { this.dispatch({ type: 'cancel', message: '没有录到声音，请检查麦克风后重试' }); return; } // stream stalled
     const step = this.dispatch({ type: 'seal', frame, reason: 'ptt', epochId: p.epochId, lastVoicedFrame: frame });
     if (step.dropped) this.dispatch({ type: 'cancel', message: `无法提交：${step.dropped}` }); // never stay capturing
   }
@@ -315,7 +313,7 @@ export class PointSpeakEngine {
     for (const effect of step.effects) {
       const run = () => { void this.submit(effect.turnId, effect.revision, effect.fromFrame, effect.toFrame, effect.epochId, effect.sealReason); };
       if ((this.pipeline?.ring.availableTo ?? 0) >= effect.toFrame) run();
-      else this.waiting = { toFrame: effect.toFrame, run };
+      else this.waiting = { toFrame: effect.toFrame, run, since: this.deps.now() };
     }
     return step;
   }

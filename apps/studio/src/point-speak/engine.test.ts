@@ -537,3 +537,68 @@ describe('no-speech and unreliable transcripts (server guard)', () => {
     expect(unresolvedMessage(unreliable, '嗯这个改成红色')).toBe('转写结果不可靠，请重说');
   });
 });
+
+describe('push-to-talk review r1', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('switching back to auto during calibration never replays the cancelled hold', async () => {
+    const h = harness(async req => twoColours(req, 'ready'));
+    const engine = new PointSpeakEngine(h.deps);
+    await engine.start();
+    engine.setInputMode('ptt'); // still inside the VAD's 300 ms calibration
+    await h.feed([[0.2, 0.3]]);
+    engine.setInputMode('auto');
+    await h.feed([[2, 0]]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(h.calls.requests).toHaveLength(0);
+    expect(engine.getView().turn.phase).toBe('listening');
+  });
+
+  it('a hold ends only by its own input: a Space keyup does not end a mouse hold; blur ends either', async () => {
+    const h = harness(async req => twoColours(req, 'ready'));
+    const engine = new PointSpeakEngine(h.deps);
+    await engine.start();
+    engine.setInputMode('ptt');
+    await h.feed([[0.5, 0]]);
+    engine.pttPress('pointer');
+    await h.feed([[0.5, 0.3]]);
+    engine.pttRelease('key');
+    expect(engine.getView().turn.phase).toBe('capturing');
+    expect(engine.pttHolding).toBe(true);
+    engine.pttRelease('pointer');
+    expect(engine.getView().turn.phase).toBe('processing');
+    await h.feed([[0.3, 0]]);
+    await vi.advanceTimersByTimeAsync(10);
+    engine.pttPress('key');
+    await h.feed([[0.5, 0.3]]);
+    engine.pttRelease('any'); // window blur / hidden page
+    expect(engine.getView().turn.phase).toBe('processing');
+  });
+
+  it('a stalled capture stream: a hold with no captured audio is cancelled; a missing post-roll stops waiting', async () => {
+    let clock = 1000;
+    const base = harness(async req => twoColours(req, 'ready'));
+    const h = withDeps(base, { now: () => clock });
+    const engine = new PointSpeakEngine(h.deps);
+    await engine.start();
+    engine.setInputMode('ptt');
+    await h.feed([[0.5, 0]]);
+    // No block arrives during the hold.
+    engine.pttPress();
+    clock += 400; await vi.advanceTimersByTimeAsync(400);
+    engine.pttRelease();
+    expect(engine.getView().turn.phase).toBe('listening');
+    expect(engine.getView().receipt).toMatch(/没有录到声音/);
+    // A real hold, then the stream stops before the post-roll arrives.
+    engine.pttPress();
+    await h.feed([[0.5, 0.3]]);
+    clock += 500;
+    engine.pttRelease();
+    expect(engine.getView().turn.phase).toBe('processing');
+    clock += 2000; await vi.advanceTimersByTimeAsync(2000);
+    expect(engine.getView().turn.phase).toBe('listening');
+    expect(engine.getView().receipt).toMatch(/音频中断/);
+    expect(h.calls.requests).toHaveLength(0);
+  });
+});

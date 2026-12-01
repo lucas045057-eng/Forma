@@ -361,14 +361,31 @@ test.describe('边说边指 production build E2E (synthetic)', () => {
     await page.keyboard.up('Space');
     await expect.poll(() => alignCalls).toBe(2);
 
-    // The 按住说话 button works the same with the mouse.
+    // Escape cancels a hold, even with a button focused; the Space keyup after it submits nothing.
     await expect(page.getByTestId('status')).toContainText('按住空格键说话');
-    const ptt = page.getByTestId('ptt');
-    await ptt.hover();
+    await page.getByTestId('mode-auto').focus();
+    await page.keyboard.down('Space');
+    await expect(page.getByTestId('status')).toContainText('松开空格提交');
+    await page.waitForTimeout(300);
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('status')).toContainText('按住空格键说话');
+    await page.keyboard.up('Space');
+    await page.waitForTimeout(300);
+    expect(alignCalls).toBe(2);
+    await page.getByTestId('mode-auto').blur();
+
+    // Review r1: hold 按住说话 with the mouse and drag onto B — the canvas still tracks the pointer (no pointer
+    // capture), a Shift+Space in between does not end the mouse hold, and B is the one that changes.
+    await setScenario(page, { transcript: '这个改成蓝色', offsetsMs: [650] }); // mention ≈ 450 ms after the press
+    await page.getByTestId('ptt').hover();
     await page.mouse.down();
     await expect(page.getByTestId('status')).toContainText('松开空格提交');
-    await page.waitForTimeout(400);
+    await hoverElement(page, 'btn-save');
+    await page.keyboard.press('Shift+Space');
+    await page.waitForTimeout(800);
+    await expect(page.getByTestId('status')).toContainText('松开空格提交');
     await page.mouse.up();
     await expect.poll(() => alignCalls).toBe(3);
+    await expect(page.locator('[data-el-id="btn-save"]')).toHaveCSS('background-color', 'rgb(47, 111, 214)');
   });
 });

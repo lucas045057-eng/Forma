@@ -16,6 +16,7 @@ const receiptTone = (receipt: string) => (receipt.startsWith('未执行') ? 'is-
 const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.isContentEditable);
 const isButton = (t: EventTarget | null) => t instanceof HTMLElement && ['BUTTON', 'SUMMARY'].includes(t.tagName);
 const isSpace = (e: KeyboardEvent) => e.code === 'Space' || e.key === ' ';
+const isModified = (e: KeyboardEvent) => e.ctrlKey || e.metaKey || e.altKey || e.shiftKey;
 /** A mouse click leaves no focus behind, so a later Space/Enter cannot click the same button again. */
 const blurClick = (fn: () => void) => (e: MouseEvent<HTMLButtonElement>) => { if (e.detail > 0) e.currentTarget.blur(); fn(); };
 
@@ -25,6 +26,8 @@ export function App({ deps }: { deps: EngineDeps }) {
   const [hovered, setHovered] = useState<string | null>(null);
   const [clarifyError, setClarifyError] = useState<string | null>(null);
   const tracker = useRef<PointerTrackerHandle | null>(null);
+  /** The pointer holding 按住说话 (released by a window-level pointerup, so the canvas still sees the moves). */
+  const pttPointer = useRef<number | null>(null);
 
   const canvasRef = useCallback((el: HTMLDivElement | null) => {
     tracker.current?.dispose();
@@ -35,34 +38,48 @@ export function App({ deps }: { deps: EngineDeps }) {
     const onPageHide = () => engine.pageHide();
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.isComposing || isTyping(e.target)) return;
+      if (e.key === 'Escape') { engine.cancelPending(); return; } // also from a focused button and while holding
       if (isSpace(e) && engine.getView().inputMode === 'ptt') {
         // Space talks in this mode: no page scroll and no click on a focused button (Shift+Space included).
         e.preventDefault();
-        if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) engine.pttPress();
+        if (!e.repeat && !isModified(e)) engine.pttPress('key');
         return;
       }
-      if (isButton(e.target) || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return; // buttons keep native keys
+      if (isButton(e.target)) {
+        // A focused button keeps one deliberate Enter; a held-down (repeating) Enter or one during a hold clicks nothing.
+        if (e.key === 'Enter' && (e.repeat || engine.pttHolding)) e.preventDefault();
+        return;
+      }
+      if (e.repeat || isModified(e)) return;
       if (e.key === 'Enter') { e.preventDefault(); engine.sealManually(); }
-      if (e.key === 'Escape') engine.cancelPending();
     };
     const onKeyUp = (e: KeyboardEvent) => {
       if (!isSpace(e)) return;
       if (engine.getView().inputMode === 'ptt' && !isTyping(e.target)) e.preventDefault(); // buttons activate on Space keyup
-      engine.pttRelease();
+      engine.pttRelease('key'); // only a hold opened by Space ends here, not a mouse hold
     };
-    // Never stay recording when the key-up can no longer arrive (window switched away or page hidden).
-    const onBlur = () => engine.pttRelease();
-    const onVisibility = () => { if (document.visibilityState === 'hidden') engine.pttRelease(); };
+    const onPointerUp = (e: PointerEvent) => {
+      if (e.pointerId !== pttPointer.current) return;
+      pttPointer.current = null;
+      engine.pttRelease('pointer');
+    };
+    // Never stay recording when the key-up / pointer-up can no longer arrive (window switched away or page hidden).
+    const releaseAll = () => { pttPointer.current = null; engine.pttRelease('any'); };
+    const onVisibility = () => { if (document.visibilityState === 'hidden') releaseAll(); };
     window.addEventListener('pagehide', onPageHide);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('blur', onBlur);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    window.addEventListener('blur', releaseAll);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+      window.removeEventListener('blur', releaseAll);
       document.removeEventListener('visibilitychange', onVisibility);
       void engine.stop();
     };
@@ -96,9 +113,14 @@ export function App({ deps }: { deps: EngineDeps }) {
           {ptt
             ? <button type="button" className={`ps-btn ps-btn-primary ps-ptt${view.turn.phase === 'capturing' ? ' is-holding' : ''}`} data-testid="ptt"
                 disabled={!live || (view.turn.phase !== 'listening' && view.turn.phase !== 'capturing')}
-                onPointerDown={e => { if (e.button !== 0) return; e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); engine.pttPress(); }}
-                onPointerUp={e => { e.currentTarget.blur(); engine.pttRelease(); }}
-                onPointerCancel={() => engine.pttRelease()} onLostPointerCapture={() => engine.pttRelease()}>按住说话 <kbd aria-hidden="true">Space</kbd></button>
+                onPointerDown={e => {
+                  if (e.button !== 0) return;
+                  e.preventDefault(); // no focus, no text selection
+                  // No pointer capture (touch captures implicitly): moves over the canvas must reach its tracker.
+                  if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+                  pttPointer.current = e.pointerId;
+                  engine.pttPress('pointer');
+                }}>按住说话 <kbd aria-hidden="true">Space</kbd></button>
             : <button type="button" className="ps-btn" onClick={blurClick(() => engine.sealManually())} disabled={!live || view.turn.phase !== 'capturing'} title="快捷键 Enter">说完 <kbd aria-hidden="true">↵</kbd></button>}
           <button type="button" className="ps-btn" onClick={blurClick(() => engine.undo())} disabled={view.scene.past.length === 0} aria-label="撤销上一轮" title="撤销上一轮">撤销</button>
           <button type="button" className="ps-btn" onClick={blurClick(() => engine.reset())}>重置</button>
