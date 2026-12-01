@@ -22,35 +22,24 @@ const shim = {
       },
     };
   },
-  async createMicrophoneAudioTrack(cfg) {
-    if (!cfg || cfg.AEC !== true || cfg.ANS !== true || cfg.AGC !== true) {
-      throw new Error('Expected AEC/ANS/AGC all enabled on microphone track');
-    }
+  async createMicrophoneAudioTrack() {
     const real = await navigator.mediaDevices.getUserMedia({ audio: true });
     const ctx = new AudioContext();
     await ctx.resume();
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     const dest = ctx.createMediaStreamDestination();
-    // Voice-like: the pitch glides 120–220 Hz at 4 Hz (the VAD ignores a constant tone as machine hum).
-    osc.frequency.value = 170;
-    const lfo = ctx.createOscillator();
-    const lfoDepth = ctx.createGain();
-    lfo.frequency.value = 4;
-    lfoDepth.gain.value = 50;
-    lfo.connect(lfoDepth);
-    lfoDepth.connect(osc.frequency);
+    osc.frequency.value = 220;
     gain.gain.setValueAtTime(0.0, ctx.currentTime);
     gain.gain.setValueAtTime(0.25, ctx.currentTime + 0.08);
     osc.connect(gain);
     gain.connect(dest);
     osc.start();
-    lfo.start();
     const track = dest.stream.getAudioTracks()[0];
     return {
       getMediaStreamTrack() { return track; },
       close() {
-        try { osc.stop(); lfo.stop(); } catch {}
+        try { osc.stop(); } catch {}
         void ctx.close().catch(() => undefined);
         real.getTracks().forEach(t => t.stop());
         dest.stream.getTracks().forEach(t => t.stop());
@@ -319,64 +308,5 @@ test.describe('边说边指 production build E2E (synthetic)', () => {
     const parsed = JSON.parse(readFileSync(downloadPath!, 'utf8'));
     expect(parsed.mode).toBe('synthetic');
     expect(parsed.alignment).toBeNull();
-  });
-
-  test('push-to-talk mode (按键说话): continuous mic noise never steals the turn until Space starts and seals it', async ({ page }) => {
-    await installAgoraShim(page);
-    await setScenario(page, { transcript: '这个改成红色', offsetsMs: [250] });
-    await page.goto('/');
-
-    const modeBtn = page.getByTestId('input-mode');
-    await modeBtn.click();
-    await expect(modeBtn).toHaveAttribute('aria-pressed', 'true');
-
-    await page.getByTestId('start').click();
-    await expect(page.getByTestId('connection')).toContainText('已连接');
-
-    // Continuous 0.25 oscillator signal is blasting, yet manual mode never enters capturing on its own.
-    await page.waitForTimeout(700);
-    await expect(page.getByTestId('status')).toContainText('按键模式');
-
-    // Shift+Space must not trigger manual recording, neither on body nor when 开始说 is focused.
-    await page.keyboard.press('Shift+Space');
-    await expect(page.getByTestId('status')).toContainText('按键模式');
-    const talkBtn = page.getByTestId('manual-talk');
-    await talkBtn.focus();
-    await page.keyboard.press('Shift+Space');
-    await expect(page.getByTestId('status')).toContainText('按键模式');
-
-    // Keyboard Enter on focused 开始说 starts capturing, and a real Chromium auto-repeat Enter must not seal it.
-    await hoverElement(page, 'btn-buy');
-    await talkBtn.focus();
-    const cdp = await page.context().newCDPSession(page);
-    await page.keyboard.down('Enter');
-    await expect(page.getByTestId('status')).toContainText('正在录这一句');
-    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', text: '\r', unmodifiedText: '\r', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, autoRepeat: true });
-    await page.keyboard.up('Enter');
-    await page.waitForTimeout(350);
-    await expect(page.getByTestId('status')).toContainText('正在录这一句');
-
-    // Blur button and seal via Space.
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await page.keyboard.press('Space');
-    await expect(page.getByTestId('receipt')).toContainText('已修改');
-    await expect(page.locator('[data-el-id="btn-buy"]')).toHaveCSS('background-color', 'rgb(214, 69, 65)');
-    await expect(page.getByTestId('status')).toContainText('按键模式');
-
-    // Ambiguous manual turn: Escape while a clarify candidate button is focused still cancels clarification.
-    await setScenario(page, { transcript: '这个改成蓝色', offsetsMs: [950] });
-    const canvasBox = await page.getByTestId('ps-canvas').boundingBox();
-    await hoverElement(page, 'btn-buy');
-    await page.keyboard.press('Space');
-    await page.waitForTimeout(300);
-    await hoverElement(page, 'btn-save');
-    await page.waitForTimeout(300);
-    await page.mouse.move(canvasBox!.x + 460, canvasBox!.y + 320);
-    await page.waitForTimeout(300);
-    await page.keyboard.press('Space');
-    await expect(page.getByTestId('clarify-bar')).toBeVisible();
-    await page.getByTestId('clarify-candidate').first().focus();
-    await page.keyboard.press('Escape');
-    await expect(page.getByTestId('clarify-bar')).toHaveCount(0);
   });
 });

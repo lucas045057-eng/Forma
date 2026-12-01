@@ -27,29 +27,9 @@ export function App({ deps }: { deps: EngineDeps }) {
   useEffect(() => {
     const onPageHide = () => engine.pageHide();
     const onKey = (e: KeyboardEvent) => {
-      if (e.isComposing) return;
-      if (e.repeat) {
-        if (e.key === 'Enter' || e.code === 'Space') e.preventDefault();
-        return;
-      }
-      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) {
-        if ((e.code === 'Space' || e.key === 'Enter') && e.target instanceof HTMLButtonElement) e.preventDefault();
-        return;
-      }
-      if (e.key === 'Escape') { engine.cancelPending(); return; }
       if (e.target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'BUTTON', 'SUMMARY'].includes(e.target.tagName)) return;
-      const snap = engine.getView();
-      if (e.code === 'Space' && snap.inputMode === 'manual' && snap.connection === 'live') {
-        e.preventDefault();
-        if (snap.turn.phase === 'capturing') engine.sealManually();
-        else if (snap.turn.phase === 'listening') engine.startManualTurn();
-        return;
-      }
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        if (snap.inputMode === 'manual' && snap.turn.phase === 'listening') engine.startManualTurn();
-        else engine.sealManually();
-      }
+      if (e.key === 'Enter') { e.preventDefault(); engine.sealManually(); }
+      if (e.key === 'Escape') engine.cancelPending();
     };
     window.addEventListener('pagehide', onPageHide);
     window.addEventListener('keydown', onKey);
@@ -57,8 +37,6 @@ export function App({ deps }: { deps: EngineDeps }) {
   }, [engine]);
 
   const live = view.connection === 'live';
-  const manual = view.inputMode === 'manual';
-  const blurClick = (fn: () => void) => (e: React.MouseEvent<HTMLButtonElement>) => { if (e.detail > 0) e.currentTarget.blur(); fn(); };
   const onPick = (mentionId: string, target: Target) => setClarifyError(engine.confirm(mentionId, target));
 
   return (
@@ -75,14 +53,11 @@ export function App({ deps }: { deps: EngineDeps }) {
         <div className="ps-controls">
           <span className={`ps-conn is-${view.connection}`} data-testid="connection"><i className="ps-led" aria-hidden="true"/>{CONNECTION_TEXT[view.connection]}{view.rtc && live ? ` · RTC ${view.rtc}` : ''}</span>
           {live || view.connection === 'stopping' || view.connection === 'starting'
-            ? <button type="button" className="ps-btn" onClick={blurClick(() => void engine.stop())} disabled={view.connection === 'stopping'}>停止</button>
-            : <button type="button" className="ps-btn ps-btn-primary" onClick={blurClick(() => void engine.start())} data-testid="start">开始（允许麦克风）</button>}
-          <button type="button" className={`ps-btn ${manual ? 'is-active' : ''}`} aria-pressed={manual} onClick={blurClick(() => engine.toggleInputMode())} data-testid="input-mode" title="嘈杂或空调环境下开启：不自动抢麦，按空格键开始与结束本句">按键说话</button>
-          {manual && view.turn.phase !== 'capturing'
-            ? <button type="button" className="ps-btn ps-btn-primary" onClick={blurClick(() => engine.startManualTurn())} disabled={!live || view.turn.phase !== 'listening'} data-testid="manual-talk" title="快捷键 Space / Enter">开始说 <kbd aria-hidden="true">Space</kbd></button>
-            : <button type="button" className="ps-btn" onClick={blurClick(() => engine.sealManually())} disabled={!live || view.turn.phase !== 'capturing'} title="快捷键 Space / Enter">说完 <kbd aria-hidden="true">↵</kbd></button>}
-          <button type="button" className="ps-btn" onClick={blurClick(() => engine.undo())} disabled={view.scene.past.length === 0} aria-label="撤销上一轮" title="撤销上一轮">撤销</button>
-          <button type="button" className="ps-btn" onClick={blurClick(() => engine.reset())}>重置</button>
+            ? <button type="button" className="ps-btn" onClick={() => void engine.stop()} disabled={view.connection === 'stopping'}>停止</button>
+            : <button type="button" className="ps-btn ps-btn-primary" onClick={() => void engine.start()} data-testid="start">开始（允许麦克风）</button>}
+          <button type="button" className="ps-btn" onClick={() => engine.sealManually()} disabled={!live || view.turn.phase !== 'capturing'} title="快捷键 Enter">说完 <kbd aria-hidden="true">↵</kbd></button>
+          <button type="button" className="ps-btn" onClick={() => engine.undo()} disabled={view.scene.past.length === 0} aria-label="撤销上一轮" title="撤销上一轮">撤销</button>
+          <button type="button" className="ps-btn" onClick={() => engine.reset()}>重置</button>
         </div>
       </header>
       {view.error && <p className="ps-error" role="alert">{view.error}</p>}

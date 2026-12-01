@@ -32,7 +32,6 @@ export interface EngineDeps {
 class Superseded extends Error {}
 
 export type Connection = 'idle' | 'starting' | 'live' | 'stopping' | 'error';
-export type InputMode = 'auto' | 'manual';
 
 export interface TurnRecord {
   turnId: string;
@@ -42,24 +41,32 @@ export interface TurnRecord {
   request: Omit<AlignRequest, 'sessionToken'> | null;
   alignment: AlignmentResponse | null;
   receipt: ExecutionReceipt | null;
-  sceneAfter: SceneSnapshot | null; // scene produced by this turn's commit
-  finalPlan: EditPlan | null; // executed plan (after clarify), or last plan if nothing ran
+  /** The scene produced by this turn's commit (not whatever is current at export time). */
+  sceneAfter: SceneSnapshot | null;
+  /** The plan actually executed (after clarification), or the last plan if nothing ran. */
+  finalPlan: EditPlan | null;
   outcome: string;
-  terminal: string | null; // cancel / timeout / failure / rejection reason
+  /** Why the turn ended when it did not apply (cancel, timeout, failure, rejection). */
+  terminal: string | null;
   timings: Record<string, number | null>;
 }
 
 export interface EngineView {
-  connection: Connection; inputMode: InputMode; rtc: RtcState | null; error: string | null;
-  turn: TurnState; status: string; transcript: string; receipt: string;
-  scene: SceneHistory; pending: PendingTurn | null; landing: LandingMarker[]; highlights: string[]; last: TurnRecord | null;
+  connection: Connection;
+  rtc: RtcState | null;
+  error: string | null;
+  turn: TurnState;
+  status: string;
+  transcript: string;
+  receipt: string;
+  scene: SceneHistory;
+  pending: PendingTurn | null;
+  landing: LandingMarker[];
+  highlights: string[];
+  last: TurnRecord | null;
 }
 
 const STATUS: Record<TurnState['phase'], string> = { idle: '未开始', listening: '正在听…可以边指边说', capturing: '正在录这一句…', processing: '处理中…', clarify: '需要你确认指代' };
-const statusFor = (phase: TurnState['phase'], mode: InputMode): string =>
-  mode === 'manual' && phase === 'listening' ? '按键模式：按空格或点「开始说」，边指边说'
-    : mode === 'manual' && phase === 'capturing' ? '正在录这一句…说完按空格或 Enter'
-      : STATUS[phase];
 
 export class PointSpeakEngine {
   readonly pointer = new PointerHistory();
@@ -83,7 +90,7 @@ export class PointSpeakEngine {
   private expiry: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly deps: EngineDeps) {
-    this.view = { connection: 'idle', inputMode: 'auto', rtc: null, error: null, turn: initialTurnState, status: STATUS.idle, transcript: '', receipt: '', scene: createSceneHistory(INITIAL_SCENE), pending: null, landing: [], highlights: [], last: null };
+    this.view = { connection: 'idle', rtc: null, error: null, turn: initialTurnState, status: STATUS.idle, transcript: '', receipt: '', scene: createSceneHistory(INITIAL_SCENE), pending: null, landing: [], highlights: [], last: null };
   }
 
   getView = () => this.view;
@@ -107,7 +114,7 @@ export class PointSpeakEngine {
       if (!current()) throw new Superseded();
       rtc = await this.deps.startRtc(session, (state, detail) => this.onRtcState(gen, state, detail), abort.signal);
       if (!current()) throw new Superseded();
-      capture = await this.deps.startCapture(rtc.track, b => this.onBlock(b), s => { if (s !== 'running' && this.pipeline) this.onPipeline([this.pipeline.invalidate(`AudioContext ${s}`, this.currentFrame())]); });
+      capture = await this.deps.startCapture(rtc.track, b => this.onBlock(b), s => { if (s !== 'running' && this.pipeline) this.onPipeline([this.pipeline.invalidate(`AudioContext ${s}`, this.pipeline.ring.availableTo ?? 0)]); });
       if (!current()) throw new Superseded();
     } catch (error) {
       await capture?.stop().catch(() => undefined);
@@ -120,10 +127,10 @@ export class PointSpeakEngine {
     this.startAbort = null;
     this.session = session; this.rtc = rtc; this.capture = capture;
     this.pipeline = new CapturePipeline(capture.sampleRate);
-    this.pipeline.sampleClock(() => capture.context.currentTime, () => this.deps.now());
     this.turnConfig = { ...DEFAULT_TURN_CONFIG, sampleRate: capture.sampleRate };
     this.dispatch({ type: 'session-start', epochId: this.pipeline.epochId });
     this.tick = setInterval(() => this.onTick(), 200);
+    // Session/RTC token lifetime: end the session at expiry and ask to start again (FR-08).
     const msLeft = session.expiresAt - (this.deps.wallNow ?? Date.now)();
     this.expiry = setTimeout(() => void this.end('会话已到期，请重新开始'), Math.max(0, msLeft));
     this.set({ connection: 'live' });
@@ -195,26 +202,18 @@ export class PointSpeakEngine {
   }
 
   private onPipeline(events: PipelineEvent[]): void {
-    const manual = this.view.inputMode === 'manual';
     for (const e of events) {
       if (e.type === 'epoch-change') { this.deferredSeal = null; this.dispatch(e); }
-      else if (manual) continue;
       else if (e.type === 'speech-start') this.dispatch({ type: 'speech-start', frame: e.frame, timeMs: this.frameTime(e.frame), epochId: e.epochId });
       else this.dispatch({ type: 'seal', frame: e.frame, reason: 'vad', epochId: e.epochId, lastVoicedFrame: e.lastVoicedFrame });
     }
     const d = this.deferredSeal, p = this.pipeline;
-    if (!d || !p || p.calibrating || manual) return;
+    if (!d || !p || p.calibrating) return;
     this.deferredSeal = null;
     const turn = this.view.turn.turn;
     if (d.epochId === p.epochId && this.view.turn.phase === 'capturing' && turn && turn.startFrame <= d.frame) {
       this.dispatch({ type: 'seal', frame: d.frame, reason: 'manual', epochId: d.epochId, lastVoicedFrame: p.lastVoicedFrame });
     }
-  }
-
-  private currentFrame(): number {
-    const p = this.pipeline, c = this.capture;
-    if (!p) return 0;
-    return p.ring.availableTo ?? (c ? Math.round(c.context.currentTime * p.sampleRate) : 0);
   }
 
   private frameTime(frame: number): number {
@@ -225,68 +224,35 @@ export class PointSpeakEngine {
   private onTick(): void {
     const p = this.pipeline, c = this.capture;
     if (!p || !c) return;
-    if (!c.context.state || c.context.state === 'running') {
-      const change = p.sampleClock(() => c.context.currentTime, () => this.deps.now());
-      if (change) this.dispatch(change);
-    }
-    const frame = this.currentFrame();
-    this.dispatch({ type: 'tick', frame, epochId: p.epochId, lastVoicedFrame: this.view.inputMode === 'manual' ? frame : p.lastVoicedFrame });
-  }
-
-  /** Switches between auto-VAD and manual push/tap-to-talk, cancelling any unsealed capture cleanly. */
-  setInputMode(mode: InputMode): void {
-    if (mode === this.view.inputMode) return;
-    this.deferredSeal = null;
-    this.pipeline?.endUtterance();
-    this.view = { ...this.view, inputMode: mode };
-    if (this.view.turn.phase === 'capturing') {
-      this.dispatch({ type: 'cancel', message: mode === 'manual' ? '已切换为按键说话' : '已切换为自动收音' });
-      this.set({ receipt: '', status: statusFor(this.view.turn.phase, mode) });
-      return;
-    }
-    this.set({ status: statusFor(this.view.turn.phase, mode) });
-  }
-
-  toggleInputMode(): void { this.setInputMode(this.view.inputMode === 'auto' ? 'manual' : 'auto'); }
-
-  /** Starts an utterance explicitly in manual mode so ambient noise can never preempt the turn slot. */
-  startManualTurn(): void {
-    const p = this.pipeline;
-    if (!p || this.view.connection !== 'live' || this.view.inputMode !== 'manual' || this.view.turn.phase !== 'listening') return;
-    p.finishCalibration();
-    const frame = this.currentFrame();
-    this.dispatch({ type: 'speech-start', frame, timeMs: this.frameTime(frame), epochId: p.epochId });
+    const change = p.sampleClock(() => c.context.currentTime, () => this.deps.now());
+    if (change) this.dispatch(change);
+    this.dispatch({ type: 'tick', frame: p.ring.availableTo ?? 0, epochId: p.epochId, lastVoicedFrame: p.lastVoicedFrame });
   }
 
   /** The 「说完」 button / shortcut. */
   sealManually(): void {
     const p = this.pipeline;
     if (!p) return;
-    const raw = this.currentFrame();
-    if (this.view.inputMode === 'manual') {
-      const frame = this.view.turn.turn ? Math.max(raw, this.view.turn.turn.startFrame + 1) : raw;
-      this.dispatch({ type: 'seal', frame, reason: 'manual', epochId: p.epochId, lastVoicedFrame: frame });
-      return;
-    }
-    // Keep an Enter pressed during initial VAD calibration and apply it once replay confirms speech started before it.
-    if (p.calibrating && this.view.turn.phase === 'listening') { this.deferredSeal = { epochId: p.epochId, frame: raw }; return; }
-    this.dispatch({ type: 'seal', frame: raw, reason: 'manual', epochId: p.epochId, lastVoicedFrame: p.lastVoicedFrame });
+    const frame = p.ring.availableTo ?? 0;
+    // While the VAD still seeds its noise floor, speech-start has not been reported yet: keep the keypress and apply it
+    // once the replay shows speech started before it (onPipeline), instead of dropping it as "nothing to seal".
+    if (p.calibrating && this.view.turn.phase === 'listening') { this.deferredSeal = { epochId: p.epochId, frame }; return; }
+    this.dispatch({ type: 'seal', frame, reason: 'manual', epochId: p.epochId, lastVoicedFrame: p.lastVoicedFrame });
   }
 
   private dispatch(event: TurnEvent): TurnStep {
     const before = this.view.turn;
     const step = reduceTurn(before, event, this.turnConfig);
     if (step.dropped) return step;
-    const patch: Partial<EngineView> = { turn: step.state, status: statusFor(step.state.phase, this.view.inputMode) };
+    const patch: Partial<EngineView> = { turn: step.state, status: STATUS[step.state.phase] };
     if (step.state.turn === null && before.turn !== null) {
-      if (before.phase === 'capturing' && (event.type === 'tick' || event.type === 'seal')) this.pipeline?.drainUtterance();
-      else this.pipeline?.endUtterance();
+      // The turn ended (applied, cancelled, failed): drop pending UI and in-flight work for it.
       this.inflight?.abort(); this.inflight = null; this.waiting = null; this.clearClarify();
       Object.assign(patch, { pending: null, highlights: [] });
       const o = step.state.lastOutcome;
       if (o && o.kind !== 'applied') {
         patch.receipt = o.kind === 'cancelled' ? `已取消：${o.message}` : `未执行：${o.message}`;
-        patch.landing = [];
+        patch.landing = []; // clarification location markers must not outlive the turn
       }
       if (o && this.view.last?.turnId === o.turnId) patch.last = { ...this.view.last, outcome: o.kind, terminal: o.kind === 'applied' ? null : o.message };
     }
@@ -303,9 +269,7 @@ export class PointSpeakEngine {
   private async submit(turnId: string, revision: number, fromFrame: number, toFrame: number, epochId: string, sealReason: string): Promise<void> {
     const p = this.pipeline, session = this.session;
     if (!p || !session) return;
-    if (p.clock.current().status === 'invalid' && this.capture) p.sampleClock(() => this.capture!.context.currentTime, () => this.deps.now());
     const sealedAt = this.deps.now();
-    const clipNoiseP95Db = p.measureRangeP95Db(fromFrame, toFrame);
     const clip = buildClip(p, { fromFrame, toFrame, epochId }, `${turnId}-r${revision}`);
     if (!clip.ok) { this.dispatch({ type: 'cancel', message: clip.reason }); return; }
     const start = this.frameTime(fromFrame), end = this.frameTime(toFrame);
@@ -329,30 +293,20 @@ export class PointSpeakEngine {
     }
     if (this.inflight === controller) this.inflight = null;
     try {
-      this.handleResponse(alignment, record, turnId, revision, sealedAt, epochId, clipNoiseP95Db);
+      this.handleResponse(alignment, record, turnId, revision, sealedAt);
     } catch (error) {
       // Defence in depth: an unexpected response must fail this turn, never leave it stuck in processing.
       this.dispatch({ type: 'response', turnId, revision, outcome: 'failed', message: `响应处理失败：${error instanceof Error ? error.message : String(error)}` });
     }
   }
 
-  private handleResponse(alignment: AlignmentResponse, record: TurnRecord, turnId: string, revision: number, sealedAt: number, epochId: string, clipNoiseP95Db: number | null): void {
+  private handleResponse(alignment: AlignmentResponse, record: TurnRecord, turnId: string, revision: number, sealedAt: number): void {
     const latency = Math.round(this.deps.now() - sealedAt);
     const timings = { ...record.timings, responseLatencyMs: latency, timingRequestMs: alignment.diagnostics.timingRequestMs, intentRequestMs: alignment.diagnostics.intentRequestMs };
     const plan = alignment.plan;
     if (plan.turnId !== turnId || plan.revision !== revision) { this.dispatch({ type: 'response', turnId, revision, outcome: 'failed', message: '响应与当前轮次不匹配' }); return; }
     const active = this.view.turn.turn;
     if (!active || active.turnId !== turnId || active.revision !== revision) return; // late, cancelled or foreign: leave the record as ended
-    const noSpeech = alignment.diagnostics.noSpeech;
-    if (noSpeech) {
-      if (clipNoiseP95Db !== null && this.pipeline?.epochId === epochId) this.pipeline.raiseNoiseFloor(clipNoiseP95Db);
-      // VAD triggered by noise: end the turn without a receipt or a (possibly hallucinated) transcript; the exported
-      // record keeps the evidence and a 'no speech detected (…)' terminal reason.
-      this.set({ last: { ...record, alignment, finalPlan: plan, timings, outcome: plan.status } });
-      const ended = this.dispatch({ type: 'response', turnId, revision, outcome: 'unresolved', message: `no speech detected (${noSpeech})` });
-      if (!ended.dropped) this.set({ receipt: '', transcript: '' });
-      return;
-    }
     // Record the evidence before dispatching, so an unresolved outcome's terminal reason is written on top of it.
     this.set({ transcript: alignment.rawTranscript, last: { ...record, alignment, finalPlan: plan, timings, outcome: plan.status } });
     const accepted = this.dispatch({ type: 'response', turnId, revision, outcome: plan.status, message: plan.issues.join('；') || '无法确定要修改的元素或位置' });
@@ -423,12 +377,16 @@ function candidateVisuals(pending: PendingTurn): Pick<EngineView, 'highlights' |
   return { highlights, landing };
 }
 
-/** Quotes what was heard when no edit command was recognised, or returns a clear hallucination / issue message. */
+/**
+ * Why a turn did not run, in words the user can act on. When no edit command was recognised (often a VAD cut after
+ * 「这个改」), quote what was heard instead of the internal 'intent has no operations'; other issues stay as they are.
+ */
 export function unresolvedMessage(plan: Pick<EditPlan, 'intent' | 'issues'>, rawTranscript: string): string {
-  if (plan.issues.some(i => i.startsWith('transcript has words after the end of the audio'))) return '转写结果不可靠（有词出现在录音结束之后），请重说';
   if (plan.intent.operations.length === 0) {
     const heard = rawTranscript.trim();
-    return heard ? `未识别到完整改色或移动指令（听到了：『${heard.length > 24 ? `${heard.slice(0, 24)}…` : heard}』），请完整说完后再停顿或按 Enter` : '没有听清指令，请完整说完后再停顿或按 Enter';
+    return heard
+      ? `未识别到完整改色或移动指令（听到了：『${heard.length > 24 ? `${heard.slice(0, 24)}…` : heard}』），请完整说完后再停顿或按 Enter`
+      : '没有听清指令，请完整说完后再停顿或按 Enter';
   }
   return plan.issues.join('；') || '无法确定要修改的元素或位置';
 }

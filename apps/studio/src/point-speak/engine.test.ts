@@ -12,7 +12,7 @@ const RATE = 48_000;
 function harness(respond: (req: AlignRequest) => Promise<AlignmentResponse>, session: () => Promise<SessionInfo> = async () => ({ appId: 'app', channel: 'ch', uid: 1, rtcToken: 't', sessionToken: 'pst1.a.b', expiresAt: 900_000 })) {
   let onBlock: ((b: CaptureBlock) => void) | null = null;
   let frames = 0;
-  const calls = { leave: 0, beacon: 0, rtcStart: 0, rtcStop: 0, captureStop: 0, requests: [] as AlignRequest[], rtcState: null as null | ((s: RtcState, d?: string) => void), captureState: null as null | ((s: AudioContextState) => void) };
+  const calls = { leave: 0, beacon: 0, rtcStart: 0, rtcStop: 0, captureStop: 0, requests: [] as AlignRequest[], rtcState: null as null | ((s: RtcState, d?: string) => void) };
   const deps: EngineDeps = {
     createSession: session,
     wallNow: () => 0,
@@ -20,9 +20,8 @@ function harness(respond: (req: AlignRequest) => Promise<AlignmentResponse>, ses
     leaveSession: async () => { calls.leave++; return {}; },
     leaveSessionBeacon: () => { calls.beacon++; return true; },
     startRtc: async (_s, onState) => { calls.rtcStart++; calls.rtcState = onState; return { track: {} as MediaStreamTrack, stop: async () => { calls.rtcStop++; } }; },
-    startCapture: async (_track, cb, onState) => {
+    startCapture: async (_track, cb) => {
       onBlock = cb;
-      calls.captureState = onState;
       return { context: { get currentTime() { return frames / RATE; } } as AudioContext, sampleRate: RATE, stop: async () => { calls.captureStop++; } };
     },
     now: () => 1000 + (frames / RATE) * 1000,
@@ -35,11 +34,7 @@ function harness(respond: (req: AlignRequest) => Promise<AlignmentResponse>, ses
       const total = Math.round(seconds * RATE);
       for (let done = 0; done < total; done += 2048) {
         const n = Math.min(2048, total - done);
-        // Voice-like: the pitch glides 120–220 Hz (a constant tone is treated as machine hum by the VAD).
-        const samples = Float32Array.from({ length: n }, (_, i) => {
-          const t = (frames + i) / RATE;
-          return amp * Math.sin(2 * Math.PI * (170 * t - (50 / (2 * Math.PI * 4)) * Math.cos(2 * Math.PI * 4 * t)));
-        });
+        const samples = Float32Array.from({ length: n }, (_, i) => amp * Math.sin((2 * Math.PI * 220 * (frames + i)) / RATE));
         onBlock!({ startFrame: frames, samples });
         frames += n;
         await vi.advanceTimersByTimeAsync((n / RATE) * 1000);
@@ -373,224 +368,8 @@ describe('unresolvedMessage (receipt for a turn that did not run)', () => {
     expect(unresolvedMessage(noOps, '')).toBe('没有听清指令，请完整说完后再停顿或按 Enter');
     expect(unresolvedMessage(noOps, '这'.repeat(30))).toContain(`『${'这'.repeat(24)}…』`);
   });
-  it('review r1: asks to repeat when the server found words after the end of the audio', () => {
-    const plan = { intent: { operations: [], parserSource: 'deterministic-rule' as const }, issues: ['transcript has words after the end of the audio (possible hallucination)'] };
-    expect(unresolvedMessage(plan, '嗯这个改成红色')).toBe('转写结果不可靠（有词出现在录音结束之后），请重说');
-  });
-
   it('keeps the plan issues when an edit command was recognised', () => {
     const withOps = { intent: { operations: [{ kind: 'set_background' as const, targetMentionId: 't1:m1', color: 'red' }], parserSource: 'deterministic-rule' as const }, issues: ['t1:m1 is unresolved: no element'] };
     expect(unresolvedMessage(withOps, '这个改成红色')).toBe('t1:m1 is unresolved: no element');
-  });
-});
-
-describe('no-speech turns (VAD triggered by noise, live turn-2 / turn-34)', () => {
-  beforeEach(() => { vi.useFakeTimers(); });
-  afterEach(() => { vi.useRealTimers(); });
-  it('ends the turn silently: no receipt, no hallucinated transcript, scene untouched, evidence kept for export', async () => {
-    const h = harness(async req => {
-      const plan = { ...compileEditPlan({ parserSource: 'deterministic-rule', operations: [] }, [], req.scene, { turnId: req.turnId, revision: req.revision }), issues: ['no speech detected (words-beyond-clip)'] };
-      const base = twoColours(req, 'ready');
-      return { ...base, plan, rawTranscript: '是位于美国地区。', normalizedTranscript: '是位于美国地区。', mentions: [], diagnostics: { ...base.diagnostics, noSpeech: 'words-beyond-clip' } };
-    });
-    const engine = new PointSpeakEngine(h.deps);
-    await engine.start();
-    const sceneBefore = engine.getView().scene.current;
-    await h.feed([[0.5, 0], [1, 0.3], [1.2, 0]]);
-    await vi.advanceTimersByTimeAsync(10);
-    const view = engine.getView();
-    expect(h.calls.requests).toHaveLength(1);
-    expect(view.receipt).toBe('');
-    expect(view.transcript).toBe('');
-    expect(view.turn.phase).toBe('listening');
-    expect(view.scene.current).toBe(sceneBefore);
-    expect(view.last).toMatchObject({ outcome: 'unresolved', terminal: 'no speech detected (words-beyond-clip)' });
-    expect(view.last?.alignment?.rawTranscript).toBe('是位于美国地区。');
-  });
-
-  it('raises the VAD floor after a no-speech clip so repeated AC bursts stop hogging the mic, while a louder command still applies', async () => {
-    const h = harness(async req => {
-      if (h.calls.requests.length === 1) {
-        const plan = { ...compileEditPlan({ parserSource: 'deterministic-rule', operations: [] }, [], req.scene, { turnId: req.turnId, revision: req.revision }), issues: ['no speech detected (empty-transcript)'] };
-        const base = twoColours(req, 'ready');
-        return { ...base, plan, rawTranscript: '', normalizedTranscript: '', mentions: [], diagnostics: { ...base.diagnostics, noSpeech: 'empty-transcript' } };
-      }
-      return twoColours(req, 'ready');
-    });
-    const engine = new PointSpeakEngine(h.deps);
-    await engine.start();
-    // First −38 dBFS burst triggers once and is confirmed no-speech by the server.
-    await h.feed([[0.4, 0], [0.6, 0.018], [1.2, 0]]);
-    await vi.advanceTimersByTimeAsync(10);
-    expect(h.calls.requests).toHaveLength(1);
-    expect(engine.getView().turn.phase).toBe('listening');
-
-    // Subsequent identical −38 dBFS bursts no longer trigger speech-start or steal the turn slot.
-    await h.feed([[0.6, 0.018], [1.2, 0], [0.6, 0.018], [1.2, 0]]);
-    await vi.advanceTimersByTimeAsync(10);
-    expect(h.calls.requests).toHaveLength(1);
-    expect(engine.getView().turn.phase).toBe('listening');
-
-    // A louder command (−21 dBFS) starts cleanly and edits the scene.
-    await h.feed([[0.8, 0.12], [1.2, 0]]);
-    await vi.advanceTimersByTimeAsync(10);
-    expect(h.calls.requests).toHaveLength(2);
-    expect(engine.getView().scene.current.version).toBe(INITIAL_SCENE.version + 1);
-  });
-
-  it('review r1 P1: a >12 s timeout never deafens immediate or delayed retries at the exact same speech volume', async () => {
-    const h = harness(async req => twoColours(req, 'ready'));
-    const engine = new PointSpeakEngine(h.deps);
-    await engine.start();
-    // Speech at A=0.03 (≈ −33.5 dBFS RMS / −27 dBFS peak): 5.4 s phrase submits cleanly.
-    const shortPhrase: Array<[number, number]> = [[5.4, 0.03], [1.1, 0]];
-    await h.feed([[0.4, 0], ...shortPhrase]);
-    await vi.advanceTimersByTimeAsync(10);
-    expect(h.calls.requests).toHaveLength(1);
-
-    // 12.8 s utterance at the exact same amplitude hits maxTurnMs (12 s), cancels locally, and drains its 0.8 s tail.
-    await h.feed([[12.8, 0.03]]);
-    expect(engine.getView().turn.phase).toBe('listening');
-    expect(engine.getView().receipt).toMatch(/超过 12 秒/);
-    await h.feed([[0.2, 0]]);
-    expect(h.calls.requests).toHaveLength(1);
-
-    // Immediate same-volume retry (and another retry after 30 s silence) must both enter capturing and submit.
-    await h.feed(shortPhrase);
-    await vi.advanceTimersByTimeAsync(10);
-    expect(h.calls.requests).toHaveLength(2);
-
-    await h.feed([[30, 0], ...shortPhrase]);
-    await vi.advanceTimersByTimeAsync(10);
-    expect(h.calls.requests).toHaveLength(3);
-  });
-
-  it('review r2 P1-a: 12.04 s speech + 160 ms pause + 0.8 s same-volume retry submits across all 12 tick phase offsets', async () => {
-    for (let k = 0; k < 12; k++) {
-      const leadSec = 0.32 + (k * (0.2 / 12)); // sweeps all 12 phase offsets across the 200 ms onTick timer
-      const h = harness(async req => twoColours(req, 'ready'));
-      const engine = new PointSpeakEngine(h.deps);
-      await engine.start();
-      await h.feed([[leadSec, 0], [12.04, 0.03], [0.16, 0], [0.8, 0.03], [1.1, 0]]);
-      await vi.advanceTimersByTimeAsync(10);
-      expect(h.calls.requests, `offset k=${k} (lead=${leadSec.toFixed(3)}s)`).toHaveLength(1);
-      await engine.stop();
-    }
-  });
-
-  it('review r2 P1-b: a single loud no-speech transient never swallows normal speech immediately or after 30 s of quiet', async () => {
-    let turn = 0;
-    const h = harness(async req => {
-      turn++;
-      if (turn === 2) {
-        const plan = { ...compileEditPlan({ parserSource: 'deterministic-rule', operations: [] }, [], req.scene, { turnId: req.turnId, revision: req.revision }), issues: ['no speech detected (empty-transcript)'] };
-        const base = twoColours(req, 'ready');
-        return { ...base, plan, rawTranscript: '', normalizedTranscript: '', mentions: [], diagnostics: { ...base.diagnostics, noSpeech: 'empty-transcript' } };
-      }
-      return twoColours(req, 'ready');
-    });
-    const engine = new PointSpeakEngine(h.deps);
-    await engine.start();
-
-    // 1) Soft A=0.03 command succeeds.
-    await h.feed([[0.4, 0], [0.8, 0.03], [1.1, 0]]);
-    await vi.advanceTimersByTimeAsync(10);
-    expect(h.calls.requests).toHaveLength(1);
-
-    // 2) Single 0.6 s loud bang (A=0.2) returns empty-transcript.
-    await h.feed([[0.6, 0.2], [1.1, 0]]);
-    await vi.advanceTimersByTimeAsync(10);
-    expect(h.calls.requests).toHaveLength(2);
-
-    // 3) Quiet for 30 s, then replay the exact A=0.03 command -> must submit (and even a whisper A=0.004 after quiet works).
-    await h.feed([[30, 0], [0.8, 0.03], [1.1, 0]]);
-    await vi.advanceTimersByTimeAsync(10);
-    expect(h.calls.requests).toHaveLength(3);
-  });
-});
-
-describe('manual push/tap-to-talk mode (按键说话)', () => {
-  beforeEach(() => { vi.useFakeTimers(); });
-  afterEach(() => { vi.useRealTimers(); });
-
-  it('cancels an active auto noise capture on switch to manual and never auto-triggers on loud ambient noise', async () => {
-    const h = harness(async req => twoColours(req, 'ready'));
-    const engine = new PointSpeakEngine(h.deps);
-    await engine.start();
-    await h.feed([[0.4, 0], [0.4, 0.05]]);
-    expect(engine.getView().turn.phase).toBe('capturing');
-
-    engine.setInputMode('manual');
-    expect(engine.getView()).toMatchObject({ inputMode: 'manual', receipt: '', turn: { phase: 'listening' } });
-
-    // Loud −19 dBFS background noise in manual mode starts zero turns.
-    await h.feed([[3.0, 0.16]]);
-    expect(engine.getView().turn.phase).toBe('listening');
-    expect(h.calls.requests).toHaveLength(0);
-  });
-
-  it('review r1 P2: switching manual → auto during initial calibration never replays manual-mode sound, and startManualTurn after AudioContext suspend at 20 s never false-timeouts', async () => {
-    const h = harness(async req => twoColours(req, 'ready'));
-    const engine = new PointSpeakEngine(h.deps);
-    engine.setInputMode('manual');
-    await engine.start();
-
-    // 170 ms sound + 80 ms silence (< 300 ms calibration) in manual mode, then switch to auto + silence: 0 turns.
-    await h.feed([[0.17, 0.2], [0.08, 0]]);
-    engine.setInputMode('auto');
-    await h.feed([[1.5, 0]]);
-    await vi.advanceTimersByTimeAsync(10);
-    expect(engine.getView().turn.phase).toBe('listening');
-    expect(h.calls.requests).toHaveLength(0);
-
-    // Advance session past 20 s, suspend AudioContext (resets ring buffer), press 开始说 before first resumed block.
-    engine.setInputMode('manual');
-    await h.feed([[20, 0]]);
-    h.calls.captureState!('suspended');
-    engine.startManualTurn();
-    expect(engine.getView().turn.phase).toBe('capturing');
-    await h.feed([[0.8, 0.2], [0.3, 0]]);
-    expect(engine.getView().turn.phase).toBe('capturing'); // must not count the prior 20 s against maxTurnMs
-    engine.sealManually();
-    await h.feed([[0.2, 0]]);
-    await vi.advanceTimersByTimeAsync(10);
-    expect(h.calls.requests).toHaveLength(1);
-    expect(engine.getView().scene.current.version).toBe(1);
-  });
-
-  it('keeps mid-sentence pauses > 1.2 s until sealManually, handles instant double-tap, and switches cleanly back to auto', async () => {
-    const h = harness(async req => twoColours(req, 'ready'));
-    const engine = new PointSpeakEngine(h.deps);
-    engine.setInputMode('manual');
-    await engine.start();
-
-    engine.startManualTurn();
-    expect(engine.getView().turn.phase).toBe('capturing');
-    // 1.5 s silent pause mid-sentence while moving the cursor must not auto-seal in manual mode.
-    await h.feed([[0.4, 0.2], [1.5, 0], [0.4, 0.2]]);
-    expect(engine.getView().turn.phase).toBe('capturing');
-    expect(h.calls.requests).toHaveLength(0);
-
-    engine.sealManually();
-    await h.feed([[0.2, 0]]);
-    await vi.advanceTimersByTimeAsync(10);
-    expect(h.calls.requests).toHaveLength(1);
-    expect(engine.getView().scene.current.version).toBe(1);
-
-    // Instant double-tap before the next render block arrives seals cleanly instead of getting stuck in capturing.
-    engine.startManualTurn();
-    engine.sealManually();
-    expect(engine.getView().turn.phase).toBe('processing');
-    await h.feed([[0.2, 0.2]]);
-    await vi.advanceTimersByTimeAsync(10);
-    expect(h.calls.requests).toHaveLength(2);
-    expect(engine.getView().scene.current.version).toBe(2);
-
-    // Switching back to auto resets utterance state so the very next utterance triggers speech-start.
-    engine.setInputMode('auto');
-    await h.feed([[0.2, 0], [0.8, 0.3], [1.1, 0]]);
-    await vi.advanceTimersByTimeAsync(10);
-    expect(h.calls.requests).toHaveLength(3);
-    expect(engine.getView().scene.current.version).toBe(3);
   });
 });

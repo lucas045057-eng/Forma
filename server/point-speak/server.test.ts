@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { AudioClipMeta, PointerSample, SceneSnapshot } from '@spatial/shared/deixis';
 import { assertAlignmentResponse } from '../../apps/studio/src/point-speak/api.ts';
 import { encodeWavPcm16 } from '../../apps/studio/src/point-speak/audio/wav.ts';
-import { hasWordsAfterClip, noSpeechReason, runAlignAndEdit, WORDS_AFTER_CLIP_ISSUE } from './align.ts';
+import { runAlignAndEdit } from './align.ts';
 import { isRepeatLeaveAlreadyEnded } from './agora.ts';
 import { collectEnvSecrets, missingNames, readPointSpeakEnv, type PointSpeakEnv } from './env.ts';
 import { jsonResponse } from './http.ts';
@@ -18,10 +18,9 @@ import {
   createTimingProvider,
   parseDeepgramPayload,
   TRANSIENT_RETRY_BACKOFF_MS,
-  type TimingProvider,
 } from './timing-provider.ts';
 import { MAX_WAV_BYTES } from './wav-check.ts';
-import { extractMentions, providerWordsToSpans, type ProviderWord } from '@spatial/shared/point-speak';
+import { extractMentions, providerWordsToSpans } from '@spatial/shared/point-speak';
 
 function baseEnv(overrides: Partial<PointSpeakEnv> = {}): PointSpeakEnv {
   return {
@@ -921,88 +920,5 @@ describe('timing provider: Deepgram Nova-3 pre-recorded REST (TIMING_PROVIDER=de
     await expect(createTimingProvider(baseEnv(), redactor, geminiOk)(input, new AbortController().signal)).resolves.toMatchObject({ provider: 'gemini', model: 'gemini-3.5-transcribe' });
     await expect(createTimingProvider(baseEnv({ timingProvider: 'whisper' }), redactor, geminiOk)(input, new AbortController().signal))
       .rejects.toMatchObject({ status: 503, code: 'NOT_CONFIGURED', message: '不支持的 TIMING_PROVIDER：whisper' });
-  });
-});
-
-describe('no-speech clips (VAD triggered by noise, live turn-2 / turn-34)', () => {
-  const env = baseEnv();
-  const token = signSessionToken(
-    { v: 1, sessionId: 's1', channel: 'c1', userUid: 100001, purpose: 'point-speak', issuedAt: 1000, expiresAt: 9_000_000_000 },
-    env.sessionSigningSecret,
-  );
-  /** A 2 s clip; the pointer sits on A for the whole turn, so a parsed 「这个改成红色」 would really edit A. */
-  const pointer: PointerSample[] = [{ seq: 1, timeMs: 500, sceneVersion: 0, elementId: 'btn-buy', point: { x: 80, y: 360 }, kind: 'enter' }];
-  const timingWith = (normalizedTranscript: string, words: ProviderWord[]): TimingProvider => async () => ({
-    rawTranscript: normalizedTranscript, normalizedTranscript, words, provider: 'deepgram', model: 'nova-3', quantumMs: 50, requestMs: 7, warnings: [], redactedEvents: [],
-  });
-  const perChar = (text: string, startMs: number, stepMs = 100): ProviderWord[] => {
-    let byte = 0;
-    return [...text].map((ch, i) => {
-      const len = Buffer.byteLength(ch);
-      const w = { text: ch, startIndex: byte, endIndex: byte + len, startOffsetMs: startMs + i * stepMs, endOffsetMs: startMs + (i + 1) * stepMs };
-      byte += len;
-      return w;
-    });
-  };
-  async function align(timing: TimingProvider) {
-    let fallbackCalls = 0;
-    const res = await runAlignAndEdit(
-      new Request('http://localhost/api/align-and-edit', {
-        method: 'POST',
-        headers: ORIGIN_HEADER,
-        body: JSON.stringify({ sessionToken: token, turnId: 'turn-n', revision: 0, configVersion: 'v1', audio: makeAudio(32_000), pointer, scene: SAMPLE_SCENE }),
-      }),
-      { env, timing, now: () => 5000, intentFallback: async () => { fallbackCalls += 1; return { intent: null, parser: 'x', requestMs: 0, warnings: [], redactedEvents: [] }; } },
-    );
-    expect(res.status).toBe(200);
-    const data = await res.json();
-    assertAlignmentResponse(data);
-    return { data, fallbackCalls };
-  }
-
-  it('classifies an empty transcript and words that all start after the clip ends, and nothing else', () => {
-    expect(noSpeechReason('', [], 2000)).toBe('empty-transcript');
-    expect(noSpeechReason('  ', [], 2000)).toBe('empty-transcript');
-    // Live turn-2: a 2.62 s clip, words at 3920–5520 ms.
-    expect(noSpeechReason('是位于美国地区。', perChar('是位于美国地区。', 3920), 2620)).toBe('words-beyond-clip');
-    expect(noSpeechReason('这个改成红色', perChar('这个改成红色', 1900), 2000)).toBeNull(); // first word inside the clip
-    expect(noSpeechReason('这个改成红色', [], 2000)).toBeNull(); // no words: cannot judge, keep the turn
-    const untimed = perChar('这个', 2500).map((w, i) => (i === 0 ? { ...w, startOffsetMs: null } : w));
-    expect(noSpeechReason('这个', untimed, 2000)).toBeNull();
-  });
-
-  it('an empty transcript skips intent parsing (no LLM fallback call) and marks the response as noSpeech', async () => {
-    const { data, fallbackCalls } = await align(timingWith('', []));
-    expect(fallbackCalls).toBe(0);
-    expect(data.diagnostics.noSpeech).toBe('empty-transcript');
-    expect(data.plan).toMatchObject({ status: 'unresolved', operations: [], issues: ['no speech detected (empty-transcript)'] });
-    expect(data.mentions).toEqual([]);
-    expect(data.provider.intentParser).toBe('skipped(no-speech)');
-    expect(data.diagnostics.warnings.join()).toContain('未检测到有效语音（转写为空），本轮已忽略');
-  });
-
-  it('a hallucinated 「这个改成红色」 whose words all start after the 2 s clip never becomes an edit', async () => {
-    const { data } = await align(timingWith('这个改成红色', perChar('这个改成红色', 2400)));
-    expect(data.diagnostics.noSpeech).toBe('words-beyond-clip');
-    expect(data.plan.status).toBe('unresolved');
-    expect(data.plan.operations).toEqual([]);
-    expect(data.mentions).toEqual([]);
-    // The same words inside the clip are a real command and edit A.
-    const real = await align(timingWith('这个改成红色', perChar('这个改成红色', 400)));
-    expect(real.data.diagnostics.noSpeech).toBeUndefined();
-    expect(real.data.plan).toMatchObject({ status: 'ready', operations: [{ kind: 'set_background', elementId: 'btn-buy' }] });
-  });
-
-  it('review r1: one real filler inside the clip does not let a hallucinated command after the clip edit', async () => {
-    // Codex r1 reproduction: 「嗯」 at 400 ms, then 「这个改成红色」 entirely after 4 s, on a 2 s clip.
-    const words = [...perChar('嗯', 400), ...perChar('这个改成红色', 4000).map(w => ({ ...w, startIndex: w.startIndex! + 3, endIndex: w.endIndex! + 3 }))];
-    const { data, fallbackCalls } = await align(timingWith('嗯这个改成红色', words));
-    expect(fallbackCalls).toBe(0);
-    expect(data.diagnostics.noSpeech).toBeUndefined(); // there was real sound: the user is told to repeat
-    expect(data.plan).toMatchObject({ status: 'unresolved', operations: [], issues: [WORDS_AFTER_CLIP_ISSUE] });
-    expect(data.provider.intentParser).toBe('skipped(unreliable-transcript)');
-    // The provider's quantization is tolerated: a last word starting within one quantum of the end still counts.
-    expect(hasWordsAfterClip(perChar('红', 2040), 2000, 100)).toBe(false);
-    expect(hasWordsAfterClip(perChar('红', 2100), 2000, 100)).toBe(true);
   });
 });

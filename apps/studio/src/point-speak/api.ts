@@ -66,8 +66,7 @@ export function assertAlignmentResponse(v: unknown): asserts v is AlignmentRespo
     && Array.isArray(v.mentions) && v.mentions.every(m => isObj(m) && typeof m.id === 'string' && typeof m.text === 'string')
     && Array.isArray(v.words) && typeof v.rawTranscript === 'string' && typeof v.normalizedTranscript === 'string'
     && isObj(provider) && ['routeMode', 'timingProvider', 'timingModel', 'intentParser'].every(k => typeof provider[k] === 'string')
-    && isObj(diagnostics) && typeof diagnostics.timingRequestMs === 'number' && typeof diagnostics.intentRequestMs === 'number' && Array.isArray(diagnostics.warnings)
-    && [undefined, 'empty-transcript', 'words-beyond-clip'].includes(diagnostics.noSpeech as string | undefined);
+    && isObj(diagnostics) && typeof diagnostics.timingRequestMs === 'number' && typeof diagnostics.intentRequestMs === 'number' && Array.isArray(diagnostics.warnings);
   if (!ok) throw new PointSpeakApiError(502, 'BAD_RESPONSE', '服务端响应缺少必要字段');
 }
 
