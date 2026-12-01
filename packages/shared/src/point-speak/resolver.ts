@@ -49,16 +49,23 @@ function coverage(segs: readonly Segment[]): Map<string, number> {
   return out;
 }
 
+/** The previous mention of the same turn (latest onset before this one) and how it was bound. */
+interface PreviousMention { onsetMs: number; binding: Binding }
+
 /**
- * Earliest time from which a later mention of the same turn may count an earlier dwell as a rival: the end of the
- * uninterrupted stay that held the previous mention's onset (or that onset itself when it was not on an element).
- * The stay the previous 「这个」 was pointing at is already explained by that mention, so in fast speech
- * (「这个红，这个蓝」 ~0.5 s apart) leaving A for B is the expected hand-over, not a conflict for the second mention.
+ * Earliest time from which a later mention of the same turn may count an earlier dwell as a rival.
+ * When the previous mention was resolved to the element under the pointer at its own onset, that whole uninterrupted
+ * stay is already explained by it, so the cutoff is the end of that stay: in fast speech (「这个红，这个蓝」 ~0.5 s apart)
+ * leaving A for B is the expected hand-over, not a conflict for the second mention. Otherwise (ambiguous, unresolved,
+ * a location, or resolved to something else) the stay is not settled — the user may still confirm another candidate
+ * for the first mention — so only the previous onset itself is used as the cutoff.
  */
-function previousStayEnd(samples: readonly PointerSample[], prevOnsetMs: number): number {
-  const prev = stateAt(samples, prevOnsetMs);
-  if (!prev?.elementId) return prevOnsetMs;
-  for (const s of samples) if (s.timeMs > prevOnsetMs && s.elementId !== prev.elementId) return s.timeMs;
+function rivalCutoff(samples: readonly PointerSample[], prev: PreviousMention): number {
+  const atOnset = stateAt(samples, prev.onsetMs)?.elementId ?? null;
+  const b = prev.binding;
+  const settled = atOnset !== null && b.status === 'resolved' && b.target.kind === 'element' && b.target.elementId === atOnset;
+  if (!settled) return prev.onsetMs;
+  for (const s of samples) if (s.timeMs > prev.onsetMs && s.elementId !== atOnset) return s.timeMs;
   return Infinity;
 }
 
@@ -83,7 +90,7 @@ const ranked = (cov: Map<string, number>) => [...cov.entries()].sort((a, b) => b
  * Candidate B (`bounded-lookback`): keeps a clear onset hit, but checks the onset uncertainty window and recent entry
  * conflicts; when the onset has no element it searches [t − lookback, t + u]. Competing candidates → ambiguous.
  */
-function resolveEntity(m: Mention, t: number, u: number, samples: readonly PointerSample[], scene: SceneSnapshot, config: ResolveConfig, prevOnsetMs: number | null): Binding {
+function resolveEntity(m: Mention, t: number, u: number, samples: readonly PointerSample[], scene: SceneSnapshot, config: ResolveConfig, prev: PreviousMention | null): Binding {
   const known = new Set(scene.elements.map(e => e.id));
   const centre = stateAt(samples, t);
   const centreId = centre?.elementId && known.has(centre.elementId) ? centre.elementId : null;
@@ -106,8 +113,8 @@ function resolveEntity(m: Mention, t: number, u: number, samples: readonly Point
     }
     const entry = entryTime(samples, t, centreId);
     if (t - entry < config.recentEntryMs) {
-      // Only dwell after the previous mention's own stay counts (see previousStayEnd); a single mention keeps the full lookback.
-      const from = prevOnsetMs === null ? t - config.lookbackMs : Math.max(t - config.lookbackMs, previousStayEnd(samples, prevOnsetMs));
+      // Only dwell after what the previous mention already explains counts (see rivalCutoff); a single mention keeps the full lookback.
+      const from = prev === null ? t - config.lookbackMs : Math.max(t - config.lookbackMs, rivalCutoff(samples, prev));
       const rivals = ranked(coverage(segments(samples, from, entry))).filter(([id, ms]) => id !== centreId && known.has(id) && ms >= config.minDwellMs);
       if (rivals.length > 0) {
         return { mentionId: m.id, status: 'ambiguous', alternatives: [element(centreId), ...rivals.map(([id]) => element(id))], evidenceSeqs: seqs,
@@ -176,18 +183,26 @@ function resolveLocation(m: Mention, t: number, u: number, samples: readonly Poi
 }
 
 /**
- * Binds every mention independently (the same element may be referenced repeatedly, A→B→A). Only samples of the
- * scene's current version are used; older-version trajectories never drive edits of a newer scene.
+ * Binds every mention on its own pointer evidence (the same element may be referenced repeatedly, A→B→A); the only
+ * coupling is that a later entity's recent-entry conflict check skips what the previous mention already explains
+ * (see rivalCutoff). Only samples of the scene's current version are used; older-version trajectories never drive
+ * edits of a newer scene.
  */
 export function resolveMentions(mentions: readonly Mention[], history: readonly PointerSample[], scene: SceneSnapshot, config: ResolveConfig = DEFAULT_RESOLVE_CONFIG): Binding[] {
   const samples = history.filter(s => s.sceneVersion === scene.version).sort((a, b) => a.timeMs - b.timeMs || a.seq - b.seq);
-  return mentions.map(m => {
-    if (m.startTimeMs == null) return { mentionId: m.id, status: 'unresolved', alternatives: [], evidenceSeqs: [], reason: 'word time missing for this mention' } satisfies Binding;
-    if (samples.length === 0) return { mentionId: m.id, status: 'unresolved', alternatives: [], evidenceSeqs: [], reason: `no pointer samples for scene version ${scene.version}` } satisfies Binding;
+  // Bind in onset order so a later mention can see how the previous one was bound; report in the caller's order.
+  const byOnset = mentions.map((m, i) => ({ m, i })).sort((a, b) => (a.m.startTimeMs ?? Infinity) - (b.m.startTimeMs ?? Infinity) || a.i - b.i);
+  const out = new Array<Binding>(mentions.length);
+  let prev: PreviousMention | null = null;
+  for (const { m, i } of byOnset) {
+    if (m.startTimeMs == null) { out[i] = { mentionId: m.id, status: 'unresolved', alternatives: [], evidenceSeqs: [], reason: 'word time missing for this mention' }; continue; }
+    if (samples.length === 0) { out[i] = { mentionId: m.id, status: 'unresolved', alternatives: [], evidenceSeqs: [], reason: `no pointer samples for scene version ${scene.version}` }; continue; }
     const u = m.uncertaintyMs ?? config.defaultUncertaintyMs;
     const t = m.startTimeMs;
-    // The latest onset of another mention of this turn that precedes this one (null for the first / only mention).
-    const prevOnsetMs = mentions.reduce<number | null>((best, o) => (o !== m && o.startTimeMs != null && o.startTimeMs < t && (best === null || o.startTimeMs > best) ? o.startTimeMs : best), null);
-    return m.role === 'ENTITY' ? resolveEntity(m, t, u, samples, scene, config, prevOnsetMs) : resolveLocation(m, t, u, samples, config);
-  });
+    // Only a strictly earlier onset counts as "previous" (null for the first / only mention).
+    const before: PreviousMention | null = prev !== null && prev.onsetMs < t ? prev : null;
+    out[i] = m.role === 'ENTITY' ? resolveEntity(m, t, u, samples, scene, config, before) : resolveLocation(m, t, u, samples, config);
+    if (prev === null || prev.onsetMs < t) prev = { onsetMs: t, binding: out[i] };
+  }
+  return out;
 }

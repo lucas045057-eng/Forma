@@ -130,6 +130,21 @@ describe('resolveMentions', () => {
     expect(second.alternatives).toEqual([{ kind: 'element', elementId: 'btn-save' }, { kind: 'element', elementId: 'btn-buy' }]);
   });
 
+  it('review r1: an ambiguous first mention does not hide its own candidate from the second mention', () => {
+    // 这个红，这个蓝 at 1000 / 1500 ms. C 0–900, A 900–1350, then B. The first 这个 is ambiguous (A just entered after C);
+    // if the user later confirms C for it, A must still be on offer for the second instead of B being picked silently.
+    const h = track([[0, 'btn-gift'], [900, 'btn-buy'], [1350, 'btn-save']]);
+    const [first, second] = resolveMentions([mention(1, 'ENTITY', 1000), mention(2, 'ENTITY', 1500)], h, scene, lookback);
+    expect(first.status).toBe('ambiguous');
+    expect(first.alternatives).toEqual([{ kind: 'element', elementId: 'btn-buy' }, { kind: 'element', elementId: 'btn-gift' }]);
+    expect(second.status).toBe('ambiguous');
+    expect(second.alternatives).toEqual([{ kind: 'element', elementId: 'btn-save' }, { kind: 'element', elementId: 'btn-buy' }]);
+    // Output keeps the caller's order even when mentions arrive out of onset order.
+    const swapped = resolveMentions([mention(2, 'ENTITY', 1500), mention(1, 'ENTITY', 1000)], h, scene, lookback);
+    expect(swapped.map(b => b.mentionId)).toEqual(['t1:m2', 't1:m1']);
+    expect(swapped[0]).toEqual(second);
+  });
+
   it('targeted re-check: agreeing onset-window and history evidence still resolves', () => {
     // B passed briefly long before; dwell on A 500–1490, then the pointer leaves the canvas. Onset 1500 ± 100.
     const h = track([[0, null], [200, 'btn-save'], [220, null], [500, 'btn-buy'], [1490, 'leave']]);
