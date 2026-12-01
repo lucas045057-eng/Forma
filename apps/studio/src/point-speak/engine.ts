@@ -271,13 +271,14 @@ export class PointSpeakEngine {
 
   get pttHolding(): boolean { return this.ptt !== null; }
 
-  /** Push-to-talk press (Space down / 按住说话): opens a turn at the current frame, whatever the VAD hears. */
-  pttPress(input: PttInput = 'key'): void {
+  /** Push-to-talk press (Space down / 按住说话): opens a turn at the current frame; true when this press owns it. */
+  pttPress(input: PttInput = 'key'): boolean {
     const p = this.pipeline;
-    if (!p || this.ptt || this.view.connection !== 'live' || this.view.inputMode !== 'ptt' || this.view.turn.phase !== 'listening') return;
+    if (!p || this.ptt || this.view.connection !== 'live' || this.view.inputMode !== 'ptt' || this.view.turn.phase !== 'listening') return false;
     const frame = p.ring.availableTo ?? 0;
     const step = this.dispatch({ type: 'speech-start', frame, timeMs: this.frameTime(frame), epochId: p.epochId, source: 'ptt' });
     if (!step.dropped) this.ptt = { at: this.deps.now(), input };
+    return !step.dropped;
   }
 
   /** Release (Space/button up; 'any' = blur, hidden page): seals at the release frame; < PTT_MIN_HOLD_MS is dropped. */

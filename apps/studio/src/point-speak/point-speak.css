@@ -118,6 +118,7 @@ button { font-family: inherit; }
 .ps-mode-btn:focus-visible { outline: 2px solid var(--ps-indigo); outline-offset: 1px; }
 .ps-mode-hint { flex-basis: 100%; text-align: right; font-size: 12px; color: var(--ps-text-3); }
 .ps-ptt { touch-action: none; user-select: none; }
+.ps-ptt kbd { pointer-events: none; } /* the button, not its label, takes the press (no capture on the <kbd>) */
 .ps-ptt.is-holding { background: var(--ps-red); border-color: var(--ps-red); }
 .ps-error {
   margin: 12px 0 0; padding: 10px 14px; border-radius: 12px; font-size: 13px; line-height: 1.5;

@@ -63,6 +63,9 @@ export function App({ deps }: { deps: EngineDeps }) {
       pttPointer.current = null;
       engine.pttRelease('pointer');
     };
+    // A release outside the window may never arrive: the owner pointer showing up again with its primary button no
+    // longer down (a move, or a new press) ends the hold first (review r2).
+    const onPointerSeen = (e: PointerEvent) => { if (e.pointerId === pttPointer.current && (e.type === 'pointerdown' || (e.buttons & 1) === 0)) onPointerUp(e); };
     // Never stay recording when the key-up / pointer-up can no longer arrive (window switched away or page hidden).
     const releaseAll = () => { pttPointer.current = null; engine.pttRelease('any'); };
     const onVisibility = () => { if (document.visibilityState === 'hidden') releaseAll(); };
@@ -71,6 +74,8 @@ export function App({ deps }: { deps: EngineDeps }) {
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('pointercancel', onPointerUp);
+    window.addEventListener('pointermove', onPointerSeen, { capture: true, passive: true });
+    window.addEventListener('pointerdown', onPointerSeen, { capture: true });
     window.addEventListener('blur', releaseAll);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
@@ -79,6 +84,8 @@ export function App({ deps }: { deps: EngineDeps }) {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointercancel', onPointerUp);
+      window.removeEventListener('pointermove', onPointerSeen, { capture: true });
+      window.removeEventListener('pointerdown', onPointerSeen, { capture: true });
       window.removeEventListener('blur', releaseAll);
       document.removeEventListener('visibilitychange', onVisibility);
       void engine.stop();
@@ -116,11 +123,13 @@ export function App({ deps }: { deps: EngineDeps }) {
                 onPointerDown={e => {
                   if (e.button !== 0) return;
                   e.preventDefault(); // no focus, no text selection
-                  // No pointer capture (touch captures implicitly): moves over the canvas must reach its tracker.
-                  if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
-                  pttPointer.current = e.pointerId;
-                  engine.pttPress('pointer');
-                }}>按住说话 <kbd aria-hidden="true">Space</kbd></button>
+                  // No pointer capture (touch captures implicitly, on the element actually hit — maybe the <kbd>):
+                  // moves over the canvas must reach its tracker.
+                  for (const el of [e.target, e.currentTarget]) if (el instanceof Element && el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
+                  // Only the press that opened the hold owns it: a second finger cannot take the release over.
+                  if (engine.pttPress('pointer')) pttPointer.current = e.pointerId;
+                }}
+                onGotPointerCapture={e => { if (e.target instanceof Element) e.target.releasePointerCapture(e.pointerId); }}>按住说话 <kbd aria-hidden="true">Space</kbd></button>
             : <button type="button" className="ps-btn" onClick={blurClick(() => engine.sealManually())} disabled={!live || view.turn.phase !== 'capturing'} title="快捷键 Enter">说完 <kbd aria-hidden="true">↵</kbd></button>}
           <button type="button" className="ps-btn" onClick={blurClick(() => engine.undo())} disabled={view.scene.past.length === 0} aria-label="撤销上一轮" title="撤销上一轮">撤销</button>
           <button type="button" className="ps-btn" onClick={blurClick(() => engine.reset())}>重置</button>

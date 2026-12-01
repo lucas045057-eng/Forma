@@ -387,5 +387,35 @@ test.describe('边说边指 production build E2E (synthetic)', () => {
     await page.mouse.up();
     await expect.poll(() => alignCalls).toBe(3);
     await expect(page.locator('[data-el-id="btn-save"]')).toHaveCSS('background-color', 'rgb(47, 111, 214)');
+
+    // Review r2: a touch that starts on the button's 「Space」 label and drags onto A still reaches the canvas tracker.
+    await expect(page.getByTestId('status')).toContainText('按住空格键说话');
+    await setScenario(page, { transcript: '这个改成绿色', offsetsMs: [650] });
+    const label = await page.getByTestId('ptt').locator('kbd').boundingBox();
+    const target = await page.locator('[data-el-id="btn-buy"]').boundingBox();
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type: string, x: number, y: number) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    await touch('touchStart', label!.x + label!.width / 2, label!.y + label!.height / 2);
+    await expect(page.getByTestId('status')).toContainText('松开空格提交');
+    const to = { x: target!.x + target!.width / 2, y: target!.y + target!.height / 2 };
+    for (let i = 1; i <= 8; i++) await touch('touchMove', label!.x + (to.x - label!.x) * i / 8, label!.y + (to.y - label!.y) * i / 8);
+    await page.waitForTimeout(900);
+    await touch('touchEnd', to.x, to.y);
+    await expect.poll(() => alignCalls).toBe(4);
+    await expect(page.locator('[data-el-id="btn-buy"]')).toHaveCSS('background-color', 'rgb(47, 158, 91)');
+
+    // Review r2: a pointerup missed outside the window — the owner pointer moving again with no button down ends the hold.
+    await expect(page.getByTestId('status')).toContainText('按住空格键说话');
+    await page.evaluate(() => window.addEventListener('pointerdown', e => { document.body.dataset.pid = String(e.pointerId); }, { capture: true }));
+    await page.getByTestId('ptt').hover();
+    await page.mouse.down();
+    await expect(page.getByTestId('status')).toContainText('松开空格提交');
+    await page.waitForTimeout(300);
+    await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointermove', { pointerId: Number(document.body.dataset.pid), buttons: 0 })));
+    await expect(page.getByTestId('status')).not.toContainText('松开空格提交');
+    await expect.poll(() => alignCalls).toBe(5);
+    await page.mouse.up();
+    await page.waitForTimeout(300);
+    expect(alignCalls).toBe(5);
   });
 });

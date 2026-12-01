@@ -570,6 +570,13 @@ describe('push-to-talk review r1', () => {
     expect(engine.getView().turn.phase).toBe('processing');
     await h.feed([[0.3, 0]]);
     await vi.advanceTimersByTimeAsync(10);
+    // Review r2: only the press that opened the hold owns it (a second finger's press is refused).
+    expect(engine.pttPress('pointer')).toBe(true);
+    expect(engine.pttPress('pointer')).toBe(false);
+    await h.feed([[0.5, 0.3]]);
+    engine.pttRelease('pointer');
+    await h.feed([[0.3, 0]]);
+    await vi.advanceTimersByTimeAsync(10);
     engine.pttPress('key');
     await h.feed([[0.5, 0.3]]);
     engine.pttRelease('any'); // window blur / hidden page
