@@ -337,14 +337,43 @@ test.describe('边说边指 production build E2E (synthetic)', () => {
     await page.waitForTimeout(700);
     await expect(page.getByTestId('status')).toContainText('按键模式');
 
-    await hoverElement(page, 'btn-buy');
-    await page.keyboard.press('Space');
-    await expect(page.getByTestId('status')).toContainText('正在录这一句');
-    await page.waitForTimeout(350);
+    // Shift+Space must not trigger manual recording.
+    await page.keyboard.press('Shift+Space');
+    await expect(page.getByTestId('status')).toContainText('按键模式');
 
+    // Keyboard Enter on focused 开始说 starts capturing, and a real Chromium auto-repeat Enter must not seal it.
+    await hoverElement(page, 'btn-buy');
+    const talkBtn = page.getByTestId('manual-talk');
+    await talkBtn.focus();
+    const cdp = await page.context().newCDPSession(page);
+    await page.keyboard.down('Enter');
+    await expect(page.getByTestId('status')).toContainText('正在录这一句');
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', text: '\r', unmodifiedText: '\r', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, autoRepeat: true });
+    await page.keyboard.up('Enter');
+    await page.waitForTimeout(350);
+    await expect(page.getByTestId('status')).toContainText('正在录这一句');
+
+    // Blur button and seal via Space.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.keyboard.press('Space');
     await expect(page.getByTestId('receipt')).toContainText('已修改');
     await expect(page.locator('[data-el-id="btn-buy"]')).toHaveCSS('background-color', 'rgb(214, 69, 65)');
     await expect(page.getByTestId('status')).toContainText('按键模式');
+
+    // Ambiguous manual turn: Escape while a clarify candidate button is focused still cancels clarification.
+    await setScenario(page, { transcript: '这个改成蓝色', offsetsMs: [950] });
+    const canvasBox = await page.getByTestId('ps-canvas').boundingBox();
+    await hoverElement(page, 'btn-buy');
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(300);
+    await hoverElement(page, 'btn-save');
+    await page.waitForTimeout(300);
+    await page.mouse.move(canvasBox!.x + 460, canvasBox!.y + 320);
+    await page.waitForTimeout(300);
+    await page.keyboard.press('Space');
+    await expect(page.getByTestId('clarify-bar')).toBeVisible();
+    await page.getByTestId('clarify-candidate').first().focus();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('clarify-bar')).toHaveCount(0);
   });
 });

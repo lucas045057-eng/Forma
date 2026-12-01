@@ -35,6 +35,7 @@ export class CapturePipeline {
 
   finishCalibration(): void { this.vad.finishCalibration(); }
   endUtterance(): void { this.vad.endUtterance(); }
+  drainUtterance(): void { this.vad.drainUtterance(); }
 
   /** Measures the 95th-percentile 10 ms frame dBFS over `[from, to)` for closed-loop no-speech floor adaptation. */
   measureRangeP95Db(from: number, to: number): number | null {

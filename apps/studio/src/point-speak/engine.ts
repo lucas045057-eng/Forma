@@ -107,7 +107,7 @@ export class PointSpeakEngine {
       if (!current()) throw new Superseded();
       rtc = await this.deps.startRtc(session, (state, detail) => this.onRtcState(gen, state, detail), abort.signal);
       if (!current()) throw new Superseded();
-      capture = await this.deps.startCapture(rtc.track, b => this.onBlock(b), s => { if (s !== 'running' && this.pipeline) this.onPipeline([this.pipeline.invalidate(`AudioContext ${s}`, this.pipeline.ring.availableTo ?? 0)]); });
+      capture = await this.deps.startCapture(rtc.track, b => this.onBlock(b), s => { if (s !== 'running' && this.pipeline) this.onPipeline([this.pipeline.invalidate(`AudioContext ${s}`, this.currentFrame())]); });
       if (!current()) throw new Superseded();
     } catch (error) {
       await capture?.stop().catch(() => undefined);
@@ -211,6 +211,12 @@ export class PointSpeakEngine {
     }
   }
 
+  private currentFrame(): number {
+    const p = this.pipeline, c = this.capture;
+    if (!p) return 0;
+    return p.ring.availableTo ?? (c ? Math.round(c.context.currentTime * p.sampleRate) : 0);
+  }
+
   private frameTime(frame: number): number {
     const map = this.pipeline?.clock.current();
     return map && map.status !== 'invalid' ? frameToPageTimeMs(map, frame) : this.deps.now();
@@ -219,9 +225,11 @@ export class PointSpeakEngine {
   private onTick(): void {
     const p = this.pipeline, c = this.capture;
     if (!p || !c) return;
-    const change = p.sampleClock(() => c.context.currentTime, () => this.deps.now());
-    if (change) this.dispatch(change);
-    const frame = p.ring.availableTo ?? 0;
+    if (!c.context.state || c.context.state === 'running') {
+      const change = p.sampleClock(() => c.context.currentTime, () => this.deps.now());
+      if (change) this.dispatch(change);
+    }
+    const frame = this.currentFrame();
     this.dispatch({ type: 'tick', frame, epochId: p.epochId, lastVoicedFrame: this.view.inputMode === 'manual' ? frame : p.lastVoicedFrame });
   }
 
@@ -246,7 +254,7 @@ export class PointSpeakEngine {
     const p = this.pipeline;
     if (!p || this.view.connection !== 'live' || this.view.inputMode !== 'manual' || this.view.turn.phase !== 'listening') return;
     p.finishCalibration();
-    const frame = p.ring.availableTo ?? 0;
+    const frame = this.currentFrame();
     this.dispatch({ type: 'speech-start', frame, timeMs: this.frameTime(frame), epochId: p.epochId });
   }
 
@@ -254,7 +262,7 @@ export class PointSpeakEngine {
   sealManually(): void {
     const p = this.pipeline;
     if (!p) return;
-    const raw = p.ring.availableTo ?? 0;
+    const raw = this.currentFrame();
     if (this.view.inputMode === 'manual') {
       const frame = this.view.turn.turn ? Math.max(raw, this.view.turn.turn.startFrame + 1) : raw;
       this.dispatch({ type: 'seal', frame, reason: 'manual', epochId: p.epochId, lastVoicedFrame: frame });
@@ -271,11 +279,8 @@ export class PointSpeakEngine {
     if (step.dropped) return step;
     const patch: Partial<EngineView> = { turn: step.state, status: statusFor(step.state.phase, this.view.inputMode) };
     if (step.state.turn === null && before.turn !== null) {
-      if (this.view.inputMode === 'auto' && before.phase === 'capturing' && (event.type === 'tick' || event.type === 'seal')) {
-        const noiseP95 = this.pipeline?.measureRangeP95Db(before.turn.startFrame, event.frame) ?? null;
-        if (noiseP95 !== null) this.pipeline?.raiseNoiseFloor(noiseP95);
-      }
-      this.pipeline?.endUtterance();
+      if (before.phase === 'capturing' && (event.type === 'tick' || event.type === 'seal')) this.pipeline?.drainUtterance();
+      else this.pipeline?.endUtterance();
       this.inflight?.abort(); this.inflight = null; this.waiting = null; this.clearClarify();
       Object.assign(patch, { pending: null, highlights: [] });
       const o = step.state.lastOutcome;
@@ -298,6 +303,7 @@ export class PointSpeakEngine {
   private async submit(turnId: string, revision: number, fromFrame: number, toFrame: number, epochId: string, sealReason: string): Promise<void> {
     const p = this.pipeline, session = this.session;
     if (!p || !session) return;
+    if (p.clock.current().status === 'invalid' && this.capture) p.sampleClock(() => this.capture!.context.currentTime, () => this.deps.now());
     const sealedAt = this.deps.now();
     const clipNoiseP95Db = p.measureRangeP95Db(fromFrame, toFrame);
     const clip = buildClip(p, { fromFrame, toFrame, epochId }, `${turnId}-r${revision}`);

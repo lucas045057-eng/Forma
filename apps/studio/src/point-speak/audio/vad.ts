@@ -77,6 +77,7 @@ export class EnergyVad {
   /** Frames held until the noise floor is seeded (null once calibrated or when calibration is off). */
   private calibration: Frame[] | null;
   private inSpeech = false;
+  private draining = false;
   private voicedRun = 0;
   private candidateStart = 0;
   private lastVoicedEnd = 0;
@@ -109,10 +110,19 @@ export class EnergyVad {
     this.endUtterance();
   }
 
-  /** Clears open utterance state (after manual seal, cancellation, or mode switch) while keeping framing and floor. */
+  /** Clears open utterance state and any un-replayed calibration frames (on mode switch) while keeping framing and floor. */
   endUtterance(): void {
     this.inSpeech = false;
+    this.draining = false;
     this.voicedRun = 0;
+    this.silentFrames = 0;
+    if (this.calibration) this.calibration = [];
+  }
+
+  /** After a >12 s timeout, swallows the tail of the ongoing sound until a 150 ms breath pause, then re-arms cleanly. */
+  drainUtterance(): void {
+    if (!this.inSpeech) { this.endUtterance(); return; }
+    this.draining = true;
     this.silentFrames = 0;
   }
 
@@ -173,6 +183,11 @@ export class EnergyVad {
 
     const minSpeechFrames = Math.ceil(this.config.minSpeechMs / this.config.frameMs);
     const silenceFrames = Math.ceil(this.config.silenceMs / this.config.frameMs);
+    if (this.draining) {
+      if (voiced) this.silentFrames = 0;
+      else if (++this.silentFrames >= Math.ceil(150 / this.config.frameMs)) this.endUtterance();
+      return [];
+    }
     if (!this.inSpeech) {
       if (voiced) {
         if (this.voicedRun === 0) this.candidateStart = frame;

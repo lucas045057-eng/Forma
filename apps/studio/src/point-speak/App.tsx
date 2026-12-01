@@ -27,9 +27,14 @@ export function App({ deps }: { deps: EngineDeps }) {
   useEffect(() => {
     const onPageHide = () => engine.pageHide();
     const onKey = (e: KeyboardEvent) => {
-      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
-      if (e.target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'BUTTON', 'SUMMARY'].includes(e.target.tagName)) return;
+      if (e.isComposing) return;
+      if (e.repeat) {
+        if (e.key === 'Enter' || e.code === 'Space') e.preventDefault();
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
       if (e.key === 'Escape') { engine.cancelPending(); return; }
+      if (e.target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'BUTTON', 'SUMMARY'].includes(e.target.tagName)) return;
       const snap = engine.getView();
       if (e.code === 'Space' && snap.inputMode === 'manual' && snap.connection === 'live') {
         e.preventDefault();

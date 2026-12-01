@@ -12,7 +12,7 @@ const RATE = 48_000;
 function harness(respond: (req: AlignRequest) => Promise<AlignmentResponse>, session: () => Promise<SessionInfo> = async () => ({ appId: 'app', channel: 'ch', uid: 1, rtcToken: 't', sessionToken: 'pst1.a.b', expiresAt: 900_000 })) {
   let onBlock: ((b: CaptureBlock) => void) | null = null;
   let frames = 0;
-  const calls = { leave: 0, beacon: 0, rtcStart: 0, rtcStop: 0, captureStop: 0, requests: [] as AlignRequest[], rtcState: null as null | ((s: RtcState, d?: string) => void) };
+  const calls = { leave: 0, beacon: 0, rtcStart: 0, rtcStop: 0, captureStop: 0, requests: [] as AlignRequest[], rtcState: null as null | ((s: RtcState, d?: string) => void), captureState: null as null | ((s: AudioContextState) => void) };
   const deps: EngineDeps = {
     createSession: session,
     wallNow: () => 0,
@@ -20,8 +20,9 @@ function harness(respond: (req: AlignRequest) => Promise<AlignmentResponse>, ses
     leaveSession: async () => { calls.leave++; return {}; },
     leaveSessionBeacon: () => { calls.beacon++; return true; },
     startRtc: async (_s, onState) => { calls.rtcStart++; calls.rtcState = onState; return { track: {} as MediaStreamTrack, stop: async () => { calls.rtcStop++; } }; },
-    startCapture: async (_track, cb) => {
+    startCapture: async (_track, cb, onState) => {
       onBlock = cb;
+      calls.captureState = onState;
       return { context: { get currentTime() { return frames / RATE; } } as AudioContext, sampleRate: RATE, stop: async () => { calls.captureStop++; } };
     },
     now: () => 1000 + (frames / RATE) * 1000,
@@ -437,26 +438,31 @@ describe('no-speech turns (VAD triggered by noise, live turn-2 / turn-34)', () =
     expect(engine.getView().scene.current.version).toBe(INITIAL_SCENE.version + 1);
   });
 
-  it('elevates the VAD floor when rapid-burst noise hits the 12 s maxTurnMs timeout in auto mode, breaking the loop', async () => {
+  it('review r1 P1: a >12 s timeout never deafens immediate or delayed retries at the exact same speech volume', async () => {
     const h = harness(async req => twoColours(req, 'ready'));
     const engine = new PointSpeakEngine(h.deps);
     await engine.start();
-    // 0.35 s ON / 0.40 s OFF (< 1.0 s silence) holds auto capture open to maxTurnMs (12 s).
-    const cycle: Array<[number, number]> = [[0.35, 0.018], [0.40, 0]];
-    await h.feed([[0.4, 0], ...Array.from({ length: 17 }, () => cycle).flat()]);
-    await vi.advanceTimersByTimeAsync(10);
-    expect(engine.getView().turn.phase).toBe('listening');
-    expect(h.calls.requests).toHaveLength(0);
-
-    // Continued rapid bursts after the timeout no longer open a second 12 s turn.
-    await h.feed(Array.from({ length: 5 }, () => cycle).flat());
-    expect(engine.getView().turn.phase).toBe('listening');
-
-    // Real user command above the elevated floor still succeeds.
-    await h.feed([[0.8, 0.12], [1.2, 0]]);
+    // Speech at A=0.03 (≈ −33.5 dBFS RMS / −27 dBFS peak): 5.4 s phrase submits cleanly.
+    const shortPhrase: Array<[number, number]> = [[5.4, 0.03], [1.1, 0]];
+    await h.feed([[0.4, 0], ...shortPhrase]);
     await vi.advanceTimersByTimeAsync(10);
     expect(h.calls.requests).toHaveLength(1);
-    expect(engine.getView().scene.current.version).toBe(INITIAL_SCENE.version + 1);
+
+    // 12.8 s utterance at the exact same amplitude hits maxTurnMs (12 s), cancels locally, and drains its 0.8 s tail.
+    await h.feed([[12.8, 0.03]]);
+    expect(engine.getView().turn.phase).toBe('listening');
+    expect(engine.getView().receipt).toMatch(/超过 12 秒/);
+    await h.feed([[0.2, 0]]);
+    expect(h.calls.requests).toHaveLength(1);
+
+    // Immediate same-volume retry (and another retry after 30 s silence) must both enter capturing and submit.
+    await h.feed(shortPhrase);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(h.calls.requests).toHaveLength(2);
+
+    await h.feed([[30, 0], ...shortPhrase]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(h.calls.requests).toHaveLength(3);
   });
 });
 
@@ -478,6 +484,35 @@ describe('manual push/tap-to-talk mode (按键说话)', () => {
     await h.feed([[3.0, 0.16]]);
     expect(engine.getView().turn.phase).toBe('listening');
     expect(h.calls.requests).toHaveLength(0);
+  });
+
+  it('review r1 P2: switching manual → auto during initial calibration never replays manual-mode sound, and startManualTurn after AudioContext suspend at 20 s never false-timeouts', async () => {
+    const h = harness(async req => twoColours(req, 'ready'));
+    const engine = new PointSpeakEngine(h.deps);
+    engine.setInputMode('manual');
+    await engine.start();
+
+    // 170 ms sound + 80 ms silence (< 300 ms calibration) in manual mode, then switch to auto + silence: 0 turns.
+    await h.feed([[0.17, 0.2], [0.08, 0]]);
+    engine.setInputMode('auto');
+    await h.feed([[1.5, 0]]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(engine.getView().turn.phase).toBe('listening');
+    expect(h.calls.requests).toHaveLength(0);
+
+    // Advance session past 20 s, suspend AudioContext (resets ring buffer), press 开始说 before first resumed block.
+    engine.setInputMode('manual');
+    await h.feed([[20, 0]]);
+    h.calls.captureState!('suspended');
+    engine.startManualTurn();
+    expect(engine.getView().turn.phase).toBe('capturing');
+    await h.feed([[0.8, 0.2], [0.3, 0]]);
+    expect(engine.getView().turn.phase).toBe('capturing'); // must not count the prior 20 s against maxTurnMs
+    engine.sealManually();
+    await h.feed([[0.2, 0]]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(h.calls.requests).toHaveLength(1);
+    expect(engine.getView().scene.current.version).toBe(1);
   });
 
   it('keeps mid-sentence pauses > 1.2 s until sealManually, handles instant double-tap, and switches cleanly back to auto', async () => {

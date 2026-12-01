@@ -268,16 +268,24 @@ describe('EnergyVad', () => {
       expect(events.map(e => e.type)).toEqual(['speech-start', 'speech-end']);
     });
 
-    it('endUtterance clears an open manual-sealed utterance without breaking contiguous block framing', () => {
-      const vad = new EnergyVad({ ...DEFAULT_VAD_CONFIG, sampleRate: rate, calibrationMs: 0 });
+    it('endUtterance clears open speech and held calibration frames without breaking contiguous framing', () => {
+      const vad = new EnergyVad({ ...DEFAULT_VAD_CONFIG, sampleRate: rate });
+      // Held calibration frames (170 ms tone + 80 ms silence < 300 ms) discarded on mode switch must never replay.
+      expect(vad.process(tone(rate, 0.17, 180, 0.2), 0)).toEqual([]);
+      expect(vad.process(new Float32Array(Math.round(rate * 0.08)), Math.round(rate * 0.17))).toEqual([]);
+      vad.endUtterance();
+      expect(vad.process(new Float32Array(Math.round(rate * 0.5)), Math.round(rate * 0.25))).toEqual([]);
+
+      // Also clears an already-open utterance after manual Enter (< 1000 ms silence) while keeping framing aligned.
+      const base = Math.round(rate * 0.75);
       const first = tone(rate, 0.4, 180, 0.2);
-      expect(vad.process(first.subarray(0, 503), 0)).toEqual([]);
-      expect(vad.process(first.subarray(503), 503).map(e => e.type)).toEqual(['speech-start']);
-      vad.endUtterance(); // turn ended early via manual Enter before 1000 ms silence elapsed
+      expect(vad.process(first.subarray(0, 503), base)).toEqual([]);
+      expect(vad.process(first.subarray(503), base + 503).map(e => e.type)).toEqual(['speech-start']);
+      vad.endUtterance();
       const gap = new Float32Array(Math.round(rate * 0.2));
       const second = tone(rate, 0.4, 180, 0.2);
-      expect(vad.process(gap, first.length)).toEqual([]);
-      expect(vad.process(second, first.length + gap.length).map(e => e.type)).toEqual(['speech-start']);
+      expect(vad.process(gap, base + first.length)).toEqual([]);
+      expect(vad.process(second, base + first.length + gap.length).map(e => e.type)).toEqual(['speech-start']);
     });
 
     it('finishCalibration seeds the floor without emitting auto-VAD events', () => {
