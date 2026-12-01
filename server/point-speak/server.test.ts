@@ -780,6 +780,16 @@ describe('timing provider: Deepgram Nova-3 pre-recorded REST (TIMING_PROVIDER=de
     const percent = parseDeepgramPayload({ results: { channels: [{ alternatives: [{ transcript: '50 % 这个', words: [dgWord('50', 0.1, 0.3), dgWord('%', 0.3, 0.4), dgWord('这个', 0.5, 0.7)] }] }] } })!;
     expect(percent.normalizedTranscript).toBe('50%这个');
     expect(percent.words.map(w => [w.text, w.startIndex, w.endIndex])).toEqual([['50', 0, 2], ['%', 2, 3], ['这个', 3, 9]]);
+    // review r2: attachment is directional, so English word boundaries after punctuation, a suffix symbol or a
+    // combining mark keep their space, with exact byte spans; the no-words fallback follows the same rule.
+    const latin = (transcript: string, words: unknown[]) => parseDeepgramPayload({ results: { channels: [{ alternatives: [{ transcript, words }] }] } })!;
+    const hello = latin('Hello, world.', [dgWord('hello', 0.1, 0.3, 'Hello,'), dgWord('world', 0.3, 0.6, 'world.')]);
+    expect(hello.normalizedTranscript).toBe('Hello, world.');
+    expect(hello.words.map(w => [w.text, w.startIndex, w.endIndex])).toEqual([['Hello,', 0, 6], ['world', 7, 12]]);
+    expect(latin('50% off', [dgWord('50', 0.1, 0.2), dgWord('%', 0.2, 0.3), dgWord('off', 0.3, 0.5)]).normalizedTranscript).toBe('50% off');
+    expect(latin('café noir', [dgWord('café', 0.1, 0.4), dgWord('noir', 0.4, 0.7)]).normalizedTranscript).toBe('café noir');
+    expect(latin('(OK) $5', [dgWord('(', 0.1, 0.1), dgWord('OK', 0.1, 0.2), dgWord(')', 0.2, 0.2), dgWord('$', 0.3, 0.3), dgWord('5', 0.3, 0.4)]).normalizedTranscript).toBe('(OK) $5');
+    expect(latin('Hello, world. 这 个', []).normalizedTranscript).toBe('Hello, world.这个');
     // Silence and a transcript without words[] are reported, and a payload with no alternative is rejected.
     expect(parseDeepgramPayload({ results: { channels: [{ alternatives: [{ transcript: '', words: [] }] }] } })?.warnings).toEqual(['未识别到有效语音文本']);
     expect(parseDeepgramPayload({ results: { channels: [{ alternatives: [{ transcript: '这 个 改成 红色', words: [] }] }] } })).toMatchObject({ normalizedTranscript: '这个改成红色', warnings: ['转写结果未返回词级时间戳'] });

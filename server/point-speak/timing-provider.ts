@@ -270,17 +270,20 @@ const HAN = /\p{Script=Han}/u;
 const CJK_PUNCT = /[　-〿＀-￯‘’“”…—]/u;
 const isCjk = (ch: string) => HAN.test(ch) || CJK_PUNCT.test(ch);
 
-const WORD_CHAR = /[\p{L}\p{N}]/u;
-const isSpacedWordChar = (ch: string) => WORD_CHAR.test(ch) && !isCjk(ch);
+/** Attaches to the piece before it: closing punctuation, suffix symbols and combining marks (「50%」, 「Hello,」). */
+const ATTACH_LEFT = /[\p{Pe}\p{Pf}\p{M}.,!?;:%…]/u;
+/** Attaches to the piece after it: opening punctuation and currency signs (「(OK」, 「$5」). */
+const ATTACH_RIGHT = /[\p{Ps}\p{Pi}\p{Sc}]/u;
 
 /**
- * Deepgram separates Chinese words with ASCII spaces. Two pieces keep a space only between non-CJK letters/digits
- * (「OK Google」); CJK, punctuation and symbols join directly (「50%这个」, 「红色，」).
+ * Deepgram separates Chinese words with ASCII spaces. Nothing is inserted next to CJK (「这个改成」, 「50%这个」);
+ * elsewhere a space is kept unless the boundary attaches directionally (「50% off」, 「Hello, world.」, 「café noir」).
  */
 function joinNeedsSpace(prev: string, next: string): boolean {
   const a = [...prev].at(-1);
   const b = [...next][0];
-  return a !== undefined && b !== undefined && isSpacedWordChar(a) && isSpacedWordChar(b);
+  if (a === undefined || b === undefined || isCjk(a) || isCjk(b)) return false;
+  return !ATTACH_LEFT.test(b) && !ATTACH_RIGHT.test(a);
 }
 
 /** Drops ASCII spaces next to CJK characters (for a transcript that came back without words[]). */
