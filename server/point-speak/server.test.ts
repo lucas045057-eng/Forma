@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { AudioClipMeta, PointerSample, SceneSnapshot } from '@spatial/shared/deixis';
 import { assertAlignmentResponse } from '../../apps/studio/src/point-speak/api.ts';
 import { encodeWavPcm16 } from '../../apps/studio/src/point-speak/audio/wav.ts';
-import { noSpeechReason, runAlignAndEdit } from './align.ts';
+import { hasWordsAfterClip, noSpeechReason, runAlignAndEdit, WORDS_AFTER_CLIP_ISSUE } from './align.ts';
 import { isRepeatLeaveAlreadyEnded } from './agora.ts';
 import { collectEnvSecrets, missingNames, readPointSpeakEnv, type PointSpeakEnv } from './env.ts';
 import { jsonResponse } from './http.ts';
@@ -991,5 +991,18 @@ describe('no-speech clips (VAD triggered by noise, live turn-2 / turn-34)', () =
     const real = await align(timingWith('这个改成红色', perChar('这个改成红色', 400)));
     expect(real.data.diagnostics.noSpeech).toBeUndefined();
     expect(real.data.plan).toMatchObject({ status: 'ready', operations: [{ kind: 'set_background', elementId: 'btn-buy' }] });
+  });
+
+  it('review r1: one real filler inside the clip does not let a hallucinated command after the clip edit', async () => {
+    // Codex r1 reproduction: 「嗯」 at 400 ms, then 「这个改成红色」 entirely after 4 s, on a 2 s clip.
+    const words = [...perChar('嗯', 400), ...perChar('这个改成红色', 4000).map(w => ({ ...w, startIndex: w.startIndex! + 3, endIndex: w.endIndex! + 3 }))];
+    const { data, fallbackCalls } = await align(timingWith('嗯这个改成红色', words));
+    expect(fallbackCalls).toBe(0);
+    expect(data.diagnostics.noSpeech).toBeUndefined(); // there was real sound: the user is told to repeat
+    expect(data.plan).toMatchObject({ status: 'unresolved', operations: [], issues: [WORDS_AFTER_CLIP_ISSUE] });
+    expect(data.provider.intentParser).toBe('skipped(unreliable-transcript)');
+    // The provider's quantization is tolerated: a last word starting within one quantum of the end still counts.
+    expect(hasWordsAfterClip(perChar('红', 2040), 2000, 100)).toBe(false);
+    expect(hasWordsAfterClip(perChar('红', 2100), 2000, 100)).toBe(true);
   });
 });

@@ -155,7 +155,7 @@ describe('EnergyVad', () => {
       return amp * env * (Math.sin(phase) + 0.5 * Math.sin(2 * phase) + 0.3 * Math.sin(3 * phase)) / 1.2;
     };
   };
-  const run = (parts: Array<[number, number]>, humAmp = 0, overrides: Partial<typeof DEFAULT_VAD_CONFIG> = {}, background?: (t: number) => number) => {
+  const run = (parts: Array<[number, number]>, humAmp = 0, overrides: Partial<typeof DEFAULT_VAD_CONFIG> = {}, background?: (t: number) => number, voiceHz?: number) => {
     // [seconds, amplitude] of a voice-like tone whose pitch glides 120–220 Hz (speech never holds one pitch);
     // low-level noise everywhere, an optional steady 100 Hz hum from the very start, and an optional background.
     let frame = 0;
@@ -167,7 +167,7 @@ describe('EnergyVad', () => {
       const n = Math.round(rate * seconds);
       const block = Float32Array.from({ length: n }, (_, i) => {
         const t = (frame + i) / rate;
-        voicePhase += (2 * Math.PI * (170 + 50 * Math.sin(2 * Math.PI * 4 * t))) / rate;
+        voicePhase += (2 * Math.PI * (voiceHz ?? 170 + 50 * Math.sin(2 * Math.PI * 4 * t))) / rate;
         return amp * Math.sin(voicePhase) + humAmp * Math.sin(2 * Math.PI * 100 * t) + (background?.(t) ?? 0)
           + 0.0005 * (((seed = (seed * 16807) % 2147483647) / 2147483647) - 0.5);
       });
@@ -206,8 +206,6 @@ describe('EnergyVad', () => {
     expect((events[1] as Extract<VadEvent, { type: 'speech-end' }>).lastVoicedFrame / rate).toBeCloseTo(1.5, 1);
     // Without the calibration window (and the steady-tone gate) the hum itself starts "speech" at once and never ends.
     expect(run(parts, 0.002, { calibrationMs: 0, steadyToneGate: false }).map(e => [e.type, Math.round((e.frame / rate) * 10) / 10])).toEqual([['speech-start', 0]]);
-    // The steady-tone gate alone also keeps that hum from starting a turn.
-    expect(run(parts, 0.002, { calibrationMs: 0 }).map(e => e.type)).toEqual(['speech-start', 'speech-end']);
   });
 
   it('review r2: soft −52 dBFS speech that fills the calibration window from frame 0 is still detected', () => {
@@ -230,35 +228,52 @@ describe('EnergyVad', () => {
     expect(run([[0.3, 0], [0.4, 0.3], [0.4, 0], [0.6, 0.3], [1.3, 0]]).map(e => e.type)).toEqual(['speech-start', 'speech-end']);
   });
 
-  describe('steady-tone gate (live turn-34: air-conditioner outdoor unit)', () => {
+  describe('sustained-hum gate (live turn-34: air-conditioner outdoor unit)', () => {
     // A 0.02 tone ≈ −37 dBFS bursts, like the −35 ~ −45 dBFS bursts measured in the trace; quiet parts ≈ −59 dBFS.
-    it('never starts a turn on bursts of a steady hum, while the energy-only VAD did', () => {
-      expect(run([[6, 0]], 0, {}, aircon(0.02))).toEqual([]);
-      expect(run([[6, 0]], 0, { steadyToneGate: false }, aircon(0.02)).map(e => e.type)).toContain('speech-start');
-    });
+    const after = (events: VadEvent[], seconds: number) => events.filter(e => e.frame / rate >= seconds);
 
-    it('seals a command 1 s after it ends although the hum keeps bursting, and starts no new turn from it', () => {
-      // Quiet room for the command, then the hum starts right after it (the floor is still the quiet one).
-      const events = run([[0.5, 0], [1.0, 0.0112], [4, 0]], 0, {}, aircon(0.02, 0.35, 0.4, 1.5));
+    it('learns a sustained hum within a few seconds; after that its bursts start no turn', () => {
+      const events = run([[14, 0]], 0, {}, aircon(0.02));
+      // The first bursts may open one turn (the server drops a turn without speech); it is sealed once learned.
       expect(events.map(e => e.type)).toEqual(['speech-start', 'speech-end']);
-      const end = events[1] as Extract<VadEvent, { type: 'speech-end' }>;
-      // The speech hold may carry the last voiced frame at most 300 ms into the hum.
-      expect(end.lastVoicedFrame / rate).toBeGreaterThanOrEqual(1.45);
-      expect(end.lastVoicedFrame / rate).toBeLessThanOrEqual(1.85);
-      expect((end.frame - end.lastVoicedFrame) / rate).toBeCloseTo(1.0, 1);
+      expect(events[1].frame / rate).toBeLessThan(6);
+      expect(run([[14, 0]], 0, { steadyToneGate: false }, aircon(0.02)).map(e => e.type)).toEqual(['speech-start']);
     });
 
-    it('still finds normal and soft speech spoken over the hum, at its real start', () => {
-      // −42 dBFS speech under −38 dBFS bursts; soft −52 dBFS speech under −50 dBFS bursts. Measured limit of this
-      // synthetic set: speech about 14 dB or more below the bursts is no longer found.
+    it('with the hum learned, a command starts and ends at its real bounds and is sealed 1 s later', () => {
       for (const [amp, humAmp] of [[0.0112, 0.02], [0.0036, 0.005]]) {
-        const events = run([[1.2, 0], [1.0, amp], [2, 0]], 0, {}, aircon(humAmp));
+        const events = after(run([[7, 0], [1.0, amp], [3, 0]], 0, {}, aircon(humAmp)), 6.5);
         expect(events.map(e => e.type)).toEqual(['speech-start', 'speech-end']);
-        expect(Math.abs(events[0].frame / rate - 1.2)).toBeLessThanOrEqual(0.06);
-        const last = (events[1] as Extract<VadEvent, { type: 'speech-end' }>).lastVoicedFrame / rate;
-        expect(last).toBeGreaterThanOrEqual(2.15);
-        expect(last).toBeLessThanOrEqual(2.55);
+        // Frames masked by a louder burst read as the hum, so the start may land up to ~0.1 s late — inside the
+        // 200 ms pre-roll the clip adds before it.
+        expect(events[0].frame / rate).toBeGreaterThanOrEqual(6.98);
+        expect(events[0].frame / rate).toBeLessThanOrEqual(7.15);
+        const end = events[1] as Extract<VadEvent, { type: 'speech-end' }>;
+        expect(end.lastVoicedFrame / rate).toBeCloseTo(8.0, 1);
+        expect((end.frame - end.lastVoicedFrame) / rate).toBeCloseTo(1.0, 1);
       }
+    });
+
+    it('review r1: without a sustained hum it is exactly the energy VAD, also for level-tone syllables and soft speech with dips', () => {
+      const cases: Array<{ parts: Array<[number, number]>; voiceHz?: number }> = [
+        // 「加宽」-like: two level-tone syllables at one pitch with a weak consonant gap.
+        { parts: [[0.5, 0], [0.22, 0.0112], [0.06, 0.0005], [0.25, 0.0112], [1.3, 0]], voiceHz: 220 },
+        { parts: [[0.5, 0], [0.4, 0.0056], [0.05, 0], [0.5, 0.0056], [0.08, 0], [0.4, 0.0056], [1.3, 0]] },
+        { parts: [[0.5, 0], [1.2, 0.3], [1.3, 0]], voiceHz: 180 },
+      ];
+      for (const { parts, voiceHz } of cases) {
+        const on = run(parts, 0, {}, undefined, voiceHz);
+        expect(on.map(e => e.type)).toEqual(['speech-start', 'speech-end']);
+        expect(on).toEqual(run(parts, 0, { steadyToneGate: false }, undefined, voiceHz));
+      }
+    });
+
+    it('review r1: repeated level-tone commands at one pitch are not learned as a hum', () => {
+      // Six 「加宽」-like commands at 220 Hz, one every 2 s: each is its own turn and none is lost.
+      const command: Array<[number, number]> = [[0.22, 0.0112], [0.06, 0.0005], [0.25, 0.0112], [1.47, 0]];
+      const events = run([[0.5, 0], ...Array.from({ length: 6 }, () => command).flat()], 0, {}, undefined, 220);
+      expect(events.filter(e => e.type === 'speech-start')).toHaveLength(6);
+      expect(events).toEqual(run([[0.5, 0], ...Array.from({ length: 6 }, () => command).flat()], 0, { steadyToneGate: false }, undefined, 220));
     });
   });
 });

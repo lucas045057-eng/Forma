@@ -391,6 +391,8 @@ function candidateVisuals(pending: PendingTurn): Pick<EngineView, 'highlights' |
  * 「这个改」), quote what was heard instead of the internal 'intent has no operations'; other issues stay as they are.
  */
 export function unresolvedMessage(plan: Pick<EditPlan, 'intent' | 'issues'>, rawTranscript: string): string {
+  // Server align.ts WORDS_AFTER_CLIP_ISSUE: part of the transcript was hallucinated, so nothing was parsed.
+  if (plan.issues.some(i => i.startsWith('transcript has words after the end of the audio'))) return '转写结果不可靠（有词出现在录音结束之后），请重说';
   if (plan.intent.operations.length === 0) {
     const heard = rawTranscript.trim();
     return heard

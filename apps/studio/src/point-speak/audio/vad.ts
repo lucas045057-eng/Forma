@@ -3,10 +3,15 @@
 // −50 dBFS floor cut real laptop-mic speech after 「这个改」, whose soft syllables sat at −51 ~ −55 dBFS); a manual
 // "说完"/Enter seal and the 12 s maximum are handled by the turn coordinator, which guarantees a turn seals only once.
 //
-// Steady-tone gate (live trial turn-34: an air-conditioner outdoor unit): bursts of a −35 ~ −45 dBFS hum whose pitch
-// stayed at 242–254 Hz (periodicity 0.97–0.99) for seconds started a turn on every burst and kept a finished one
-// from sealing. Speech never holds one pitch: consonants are aperiodic and Mandarin tones move the pitch. A voiced
-// run only counts as speech once it shows that variation; a run that stays one steady tone is treated as silence.
+// Sustained-hum gate (live trial turn-34: an air-conditioner outdoor unit): bursts of a −35 ~ −45 dBFS hum whose
+// pitch stayed at 242–254 Hz (periodicity 0.97–0.99) started a turn on every burst and kept a finished one from
+// sealing. The gate acts only on positive evidence of such a machine tone: one pitch class that dominates the steady
+// stretches (≥ 250 ms at one pitch) over the last ~10 s, at least 0.6 s in total, spread over at least 3 separate
+// seconds (speech rarely holds one pitch that long; a hum keeps coming back). Once learned, frames that match that pitch
+// are background — they neither start a turn nor keep one open. Everything else, and everything while no hum is
+// learned, is exactly the energy VAD: speech never has to "prove" itself (level tones, weak consonants and soft
+// speech are found as before). The first seconds of a new hum can still start a turn; the server drops a turn
+// without speech silently (see align.ts noSpeechReason).
 
 export interface VadConfig {
   sampleRate: number;
@@ -31,7 +36,7 @@ export interface VadConfig {
    * speech that fills the whole window, yet above a steady −57 dBFS hum.
    */
   maxSeedNoiseDb: number;
-  /** Ignore voiced runs that stay one steady periodic tone (machine hum); see the header. */
+  /** Learn a sustained machine hum and treat frames at its pitch as background; see the header. */
   steadyToneGate: boolean;
 }
 
@@ -42,57 +47,50 @@ export const DEFAULT_VAD_CONFIG: Omit<VadConfig, 'sampleRate'> = {
 /** Low percentile of the calibration frames used as the seeded noise floor. */
 const SEED_PERCENTILE = 0.2;
 
-// Steady-tone gate. Pitch is estimated on a ~8 kHz decimated copy over the trailing 40 ms (50–400 Hz).
+// Pitch is estimated on a ~8 kHz decimated copy over the trailing 40 ms (50–400 Hz).
 const PITCH_RATE_HZ = 8000;
 const PITCH_WINDOW_MS = 40;
 const PITCH_MIN_HZ = 50;
 const PITCH_MAX_HZ = 400;
-/** A frame is "tonal" when its normalized autocorrelation peak reaches this; its pitch is then compared. */
-const TONAL_PERIODICITY = 0.9;
+/** Frames this periodic feed the hum statistics… */
+const LEARN_PERIODICITY = 0.9;
 /**
- * Pitch wander a steady tone stays within, relative to the run's running pitch. The turn-34 hum wandered 240–255 Hz;
- * on a tone with harmonics the estimator may also lock onto a related period (×2, ×3/2, ÷3 …), folded back first.
- * Speech moves gradually, so it leaves the ×1 band (evidence) long before it could reach another ratio.
+ * …but a class only gains weight from steady stretches: consecutive periodic frames each within ±3 % of the
+ * stretch's running pitch, for at least this long. The turn-34 hum wandered slowly over 241–251 Hz but held that
+ * for 200–500 ms per burst; a spoken syllable, even a level first tone, rarely holds one pitch that long, so a
+ * repeated level-tone command is not learned.
  */
-const STEADY_PITCH_OCTAVES = Math.log2(1.06);
-const HARMONIC_FOLDS = [1, 2, 3, 4, 1 / 2, 1 / 3, 1 / 4, 3 / 2, 2 / 3, 4 / 3, 3 / 4];
-/** Smoothing of the run's pitch (log domain) while it stays steady. */
-const PITCH_EMA = 0.25;
+const STEADY_STRETCH_MS = 250;
+const STRETCH_OCTAVES = Math.log2(1.03);
+/** Pitch classes (pitch modulo one octave, so the estimator's octave errors land in the same class). */
+const CLASS_BINS = 24;
+/** Exponential memory of the statistics. */
+const HUM_MEMORY_S = 10;
 /**
- * Speech is active once this many evidence frames fall within the evidence window, and stays active for the hold
- * after the last time that held. Windowed, not per run: a continuous hum keeps one voiced run going for minutes,
- * and evidence left by a command must not make the hum after it count as speech.
+ * A hum is learned when one class (±1 bin, ≈ ±4 %) holds at least this much steady-stretch time and this share of
+ * all steady-stretch time, seen in at least HUM_MIN_SECONDS_SPREAD of the last HUM_SPREAD_WINDOW one-second buckets
+ * (≥ 50 ms each). The turn-34 hum reaches that after about 4 s.
  */
-const SPEECH_EVIDENCE_FRAMES = 3;
-const EVIDENCE_WINDOW_MS = 300;
-/** Covers a steady vowel (e.g. a level first tone) inside speech; a hum after the command adds at most this. */
-const SPEECH_HOLD_MS = 300;
-/** Speech that starts inside an ongoing hum run starts this long before its first evidence frame. */
-const SPEECH_LEAD_MS = 50;
-/**
- * A clearly aperiodic frame (consonant-like) is evidence only when it is also this far above the voiced threshold.
- * Frames between the two periodicity limits — a hum's onset and low-SNR edges — are no evidence either way. Pitch
- * movement counts at any level, so soft speech still starts.
- */
-const APERIODIC_PERIODICITY = 0.6;
-const APERIODIC_EVIDENCE_DB = 6;
+const HUM_MIN_SECONDS = 0.6;
+const HUM_DOMINANCE = 0.6;
+const HUM_MIN_SECONDS_SPREAD = 3;
+const HUM_SPREAD_WINDOW = 10;
+const BUCKET_MIN_FRAMES = 5;
+/** A frame matches a learned hum when it is at least this periodic and its class (or its ×3 class) is this close. */
+const MATCH_PERIODICITY = 0.6;
+const MATCH_OCTAVES = Math.log2(1.045);
 
 export type VadEvent =
   | { type: 'speech-start'; frame: number }
   | { type: 'speech-end'; frame: number; lastVoicedFrame: number };
 
-/** Periodicity (0–1) and pitch of one frame, or null when not analysed (too quiet or not enough history): no evidence. */
+/** Periodicity (0–1) and pitch of one frame, or null when not analysed (too quiet or not enough history). */
 type Pitch = { periodicity: number; hz: number } | null;
 interface Frame { db: number; frame: number; pitch: Pitch }
 
-/** `hz` mapped onto `refHz`'s scale through a 1–4× harmonic/subharmonic, or null when it is not within the wander. */
-function foldToward(hz: number, refHz: number): number | null {
-  for (const k of HARMONIC_FOLDS) {
-    const candidate = hz * k;
-    if (Math.abs(Math.log2(candidate / refHz)) <= STEADY_PITCH_OCTAVES) return candidate;
-  }
-  return null;
-}
+/** Position of a pitch within its octave, 0 ≤ class < 1. */
+const pitchClass = (hz: number) => { const c = Math.log2(hz / PITCH_MIN_HZ); return c - Math.floor(c); };
+const classDistance = (a: number, b: number) => { const d = Math.abs(a - b) % 1; return Math.min(d, 1 - d); };
 
 export class EnergyVad {
   private readonly frameLen: number;
@@ -106,10 +104,19 @@ export class EnergyVad {
   private candidateStart = 0;
   private lastVoicedEnd = 0;
   private silentFrames = 0;
-  // Steady-tone gate: running pitch of the current voiced run, recent evidence frames, and the speech hold.
-  private runPitchHz: number | null = null;
-  private evidence: number[] = [];
-  private activeUntil = -Infinity;
+  // Hum statistics: decayed periodic time (in frames) per pitch class, their total, and the learned hum class.
+  private readonly classWeight = new Float64Array(CLASS_BINS);
+  private periodicWeight = 0;
+  private humClass: number | null = null;
+  private readonly decay: number;
+  /** Per class: bit i set when the class had ≥ BUCKET_MIN_FRAMES periodic frames in the one-second bucket i ago. */
+  private readonly classSeen = new Uint32Array(CLASS_BINS);
+  private readonly bucketCount = new Uint16Array(CLASS_BINS);
+  private bucketFrames = 0;
+  // Current steady stretch: its first pitch class, length, and the bins held until it is long enough to count.
+  private stretchClass: number | null = null;
+  private stretchLen = 0;
+  private stretchBins: number[] = [];
   // Decimated history for pitch analysis.
   private readonly decimation: number;
   private readonly pitchRate: number;
@@ -123,6 +130,7 @@ export class EnergyVad {
     this.frameLen = Math.max(1, Math.round((config.sampleRate * config.frameMs) / 1000));
     this.noiseDb = config.initialNoiseDb;
     this.calibration = config.calibrationMs > 0 ? [] : null;
+    this.decay = Math.exp(-config.frameMs / 1000 / HUM_MEMORY_S);
     this.decimation = Math.max(1, Math.round(config.sampleRate / PITCH_RATE_HZ));
     this.pitchRate = config.sampleRate / this.decimation;
     this.window = new Float32Array(Math.round((this.pitchRate * PITCH_WINDOW_MS) / 1000));
@@ -134,6 +142,8 @@ export class EnergyVad {
   get calibrating(): boolean { return this.calibration !== null; }
   /** Frame just after the last voiced 10 ms frame of the current/last utterance. */
   get lastVoicedFrame(): number { return this.lastVoicedEnd; }
+  /** Learned hum pitch class (0–1 within an octave), or null — for diagnostics and tests. */
+  get learnedHumClass(): number | null { return this.humClass; }
 
   /** Feed consecutive blocks (startFrame = absolute frame of block[0]). */
   process(block: Float32Array, startFrame: number): VadEvent[] {
@@ -151,7 +161,7 @@ export class EnergyVad {
       let energy = 0;
       for (let j = i; j < i + this.frameLen; j++) {
         energy += buf[j] * buf[j];
-        this.decimate(buf[j]);
+        if (this.config.steadyToneGate) this.decimate(buf[j]);
       }
       const db = 10 * Math.log10(energy / this.frameLen + 1e-12);
       // Pitch only matters for frames that can be voiced at all.
@@ -178,63 +188,95 @@ export class EnergyVad {
     return held.flatMap(c => this.step(c));
   }
 
-  private ms(millis: number): number { return (millis * this.config.sampleRate) / 1000; }
-
-  /** True when this voiced frame belongs to speech-like sound (always true with the gate off); see the header. */
-  private isSpeechLike(f: Frame, thresholdDb: number): boolean {
-    if (!this.config.steadyToneGate) return true;
-    const p = f.pitch;
-    let evidence = false;
-    if (!p) evidence = false;
-    else if (p.periodicity < TONAL_PERIODICITY) {
-      evidence = p.periodicity < APERIODIC_PERIODICITY && f.db >= thresholdDb + APERIODIC_EVIDENCE_DB;
-    } else if (this.runPitchHz === null) this.runPitchHz = p.hz;
-    else {
-      const folded = foldToward(p.hz, this.runPitchHz);
-      if (folded === null) { evidence = true; this.runPitchHz = p.hz; } // pitch moved: re-anchor
-      else this.runPitchHz = 2 ** ((1 - PITCH_EMA) * Math.log2(this.runPitchHz) + PITCH_EMA * Math.log2(folded));
+  /** Updates the hum statistics with one frame and returns whether that frame matches the learned hum. */
+  private trackHum(p: Pitch): boolean {
+    if (!this.config.steadyToneGate) return false;
+    for (let b = 0; b < CLASS_BINS; b++) this.classWeight[b] *= this.decay;
+    this.periodicWeight *= this.decay;
+    if (p && p.periodicity >= LEARN_PERIODICITY && p.hz > 0) {
+      const c = pitchClass(p.hz);
+      const ref = this.stretchClass;
+      const matched = ref === null ? null
+        : classDistance(c, ref) <= STRETCH_OCTAVES ? c
+          : classDistance(pitchClass(p.hz * 3), ref) <= STRETCH_OCTAVES ? pitchClass(p.hz * 3) : null;
+      if (ref !== null && matched !== null) {
+        this.stretchLen += 1;
+        // Follow a slow wander: move the running class 30 % toward this frame (circular).
+        let d = matched - ref;
+        if (d > 0.5) d -= 1; else if (d < -0.5) d += 1;
+        const next = ref + 0.3 * d;
+        this.stretchClass = next - Math.floor(next);
+      } else { this.stretchClass = c; this.stretchLen = 1; this.stretchBins = []; }
+      const bin = Math.floor(c * CLASS_BINS) % CLASS_BINS;
+      if (this.stretchLen < STEADY_STRETCH_MS / this.config.frameMs) this.stretchBins.push(bin);
+      else {
+        for (const held of this.stretchBins.splice(0)) this.learn(held);
+        this.learn(bin);
+      }
+    } else { this.stretchClass = null; this.stretchLen = 0; this.stretchBins = []; }
+    if (++this.bucketFrames >= 1000 / this.config.frameMs) {
+      const mask = (1 << HUM_SPREAD_WINDOW) - 1;
+      for (let b = 0; b < CLASS_BINS; b++) {
+        this.classSeen[b] = ((this.classSeen[b] << 1) | (this.bucketCount[b] >= BUCKET_MIN_FRAMES ? 1 : 0)) & mask;
+        this.bucketCount[b] = 0;
+      }
+      this.bucketFrames = 0;
     }
-    const windowStart = f.frame - this.ms(EVIDENCE_WINDOW_MS);
-    while (this.evidence.length > 0 && this.evidence[0] < windowStart) this.evidence.shift();
-    if (evidence) {
-      this.evidence.push(f.frame);
-      // The hold runs from the latest evidence frame, so nothing counts as speech > SPEECH_HOLD_MS after it.
-      if (this.evidence.length >= SPEECH_EVIDENCE_FRAMES) this.activeUntil = f.frame + this.ms(SPEECH_HOLD_MS);
-    }
-    return f.frame <= this.activeUntil;
+    this.humClass = this.dominantClass();
+    if (this.humClass === null || !p || p.periodicity < MATCH_PERIODICITY || p.hz <= 0) return false;
+    // ×3 covers the estimator locking onto a third of the hum's pitch (seen in the turn-34 trace).
+    return classDistance(pitchClass(p.hz), this.humClass) <= MATCH_OCTAVES
+      || classDistance(pitchClass(p.hz * 3), this.humClass) <= MATCH_OCTAVES;
   }
 
-  /** Where speech starts: the voiced run's first frame, unless the run began as a hum before the first evidence. */
-  private speechStartFrame(): number {
-    if (!this.config.steadyToneGate || this.evidence.length === 0) return this.candidateStart;
-    return Math.max(this.candidateStart, Math.round(this.evidence[0] - this.ms(SPEECH_LEAD_MS)));
+  private learn(bin: number): void {
+    this.classWeight[bin] += 1;
+    this.periodicWeight += 1;
+    this.bucketCount[bin] += 1;
+  }
+
+  private dominantClass(): number | null {
+    let best = -1, bestSum = 0;
+    for (let b = 0; b < CLASS_BINS; b++) {
+      const sum = this.classWeight[(b + CLASS_BINS - 1) % CLASS_BINS] + this.classWeight[b] + this.classWeight[(b + 1) % CLASS_BINS];
+      if (sum > bestSum) { bestSum = sum; best = b; }
+    }
+    const minFrames = (HUM_MIN_SECONDS * 1000) / this.config.frameMs;
+    if (best < 0 || bestSum < minFrames || bestSum < HUM_DOMINANCE * this.periodicWeight) return null;
+    const seen = this.classSeen[(best + CLASS_BINS - 1) % CLASS_BINS] | this.classSeen[best] | this.classSeen[(best + 1) % CLASS_BINS];
+    let spread = 0;
+    for (let m = seen; m; m &= m - 1) spread += 1;
+    if (spread < HUM_MIN_SECONDS_SPREAD) return null;
+    // Weighted centre of the three bins (circular).
+    let acc = 0;
+    for (const d of [-1, 0, 1]) acc += d * this.classWeight[(best + d + CLASS_BINS) % CLASS_BINS];
+    const centre = (best + 0.5 + acc / bestSum) / CLASS_BINS;
+    return centre - Math.floor(centre);
   }
 
   private step(f: Frame): VadEvent[] {
     const { db, frame } = f;
-    const thresholdDb = Math.max(this.config.minLevelDb, this.noiseDb + this.config.marginDb);
-    const voiced = db >= thresholdDb;
-    // Noise floor: follow quiet frames quickly, loud frames only very slowly.
+    const voiced = db >= Math.max(this.config.minLevelDb, this.noiseDb + this.config.marginDb);
+    // Noise floor: follow quiet frames quickly, loud frames only very slowly (unchanged by the hum gate).
     if (!voiced) this.noiseDb += (db - this.noiseDb) * 0.05;
     else this.noiseDb += 0.002;
-    const speechLike = voiced && this.isSpeechLike(f, thresholdDb);
-    if (!voiced) this.runPitchHz = null;
+    const hum = this.trackHum(f.pitch);
+    const speech = voiced && !hum;
     const minSpeechFrames = Math.ceil(this.config.minSpeechMs / this.config.frameMs);
     const silenceFrames = Math.ceil(this.config.silenceMs / this.config.frameMs);
     if (!this.inSpeech) {
-      if (voiced) {
+      if (speech) {
         if (this.voicedRun === 0) this.candidateStart = frame;
         this.voicedRun += 1;
-        // A steady tone keeps extending the run without ever starting.
-        if (this.voicedRun >= minSpeechFrames && speechLike) {
+        if (this.voicedRun >= minSpeechFrames) {
           this.inSpeech = true; this.silentFrames = 0; this.lastVoicedEnd = frame + this.frameLen;
-          return [{ type: 'speech-start', frame: this.speechStartFrame() }];
+          return [{ type: 'speech-start', frame: this.candidateStart }];
         }
-      } else this.voicedRun = 0;
+      } else if (!voiced) this.voicedRun = 0; // a loud frame at the hum's pitch neither starts nor breaks a run
       return [];
     }
-    // In speech, a steady-tone run counts as silence, so a hum after the command cannot hold the turn open.
-    if (speechLike) { this.silentFrames = 0; this.lastVoicedEnd = frame + this.frameLen; return []; }
+    // In speech, frames at the hum's pitch count as silence, so the hum cannot hold a finished command open.
+    if (speech) { this.silentFrames = 0; this.lastVoicedEnd = frame + this.frameLen; return []; }
     this.silentFrames += 1;
     if (this.silentFrames >= silenceFrames) {
       this.inSpeech = false; this.voicedRun = 0;
@@ -286,6 +328,5 @@ export class EnergyVad {
   reset(): void {
     this.pending = new Float32Array(0);
     this.inSpeech = false; this.voicedRun = 0; this.silentFrames = 0;
-    this.runPitchHz = null; this.evidence = []; this.activeUntil = -Infinity;
   }
 }

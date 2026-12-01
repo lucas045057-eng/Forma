@@ -372,6 +372,11 @@ describe('unresolvedMessage (receipt for a turn that did not run)', () => {
     expect(unresolvedMessage(noOps, '')).toBe('没有听清指令，请完整说完后再停顿或按 Enter');
     expect(unresolvedMessage(noOps, '这'.repeat(30))).toContain(`『${'这'.repeat(24)}…』`);
   });
+  it('review r1: asks to repeat when the server found words after the end of the audio', () => {
+    const plan = { intent: { operations: [], parserSource: 'deterministic-rule' as const }, issues: ['transcript has words after the end of the audio (possible hallucination)'] };
+    expect(unresolvedMessage(plan, '嗯这个改成红色')).toBe('转写结果不可靠（有词出现在录音结束之后），请重说');
+  });
+
   it('keeps the plan issues when an edit command was recognised', () => {
     const withOps = { intent: { operations: [{ kind: 'set_background' as const, targetMentionId: 't1:m1', color: 'red' }], parserSource: 'deterministic-rule' as const }, issues: ['t1:m1 is unresolved: no element'] };
     expect(unresolvedMessage(withOps, '这个改成红色')).toBe('t1:m1 is unresolved: no element');

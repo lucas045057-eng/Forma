@@ -37,16 +37,28 @@ export interface AlignDeps {
 
 export type NoSpeechReason = 'empty-transcript' | 'words-beyond-clip';
 
+/** No word can start after the audio ends; `toleranceMs` absorbs the provider's time quantization. */
+const startsAfterClip = (w: ProviderWord, clipMs: number, toleranceMs: number) =>
+  w.startOffsetMs != null && w.startOffsetMs >= clipMs + toleranceMs;
+
 /**
  * Why a clip carried no usable speech, or null. Live trials (VAD triggered by an air-conditioner hum): the provider
  * returned an empty transcript, or a fluent sentence whose every word started after the end of the 2.6 s clip — a
- * hallucination, since no word can start after the audio ends. Untimed words leave the clip judged as speech.
+ * hallucination. Untimed words leave the clip judged as speech.
  */
-export function noSpeechReason(normalizedTranscript: string, words: readonly ProviderWord[], clipMs: number): NoSpeechReason | null {
+export function noSpeechReason(normalizedTranscript: string, words: readonly ProviderWord[], clipMs: number, toleranceMs = 0): NoSpeechReason | null {
   if (!normalizedTranscript.trim()) return 'empty-transcript';
-  const allBeyond = words.length > 0 && words.every(w => w.startOffsetMs != null && w.startOffsetMs >= clipMs);
+  const allBeyond = words.length > 0 && words.every(w => startsAfterClip(w, clipMs, toleranceMs));
   return allBeyond ? 'words-beyond-clip' : null;
 }
+
+/** Review r1: one real filler (「嗯」) inside the clip must not let a hallucinated command after it edit the scene. */
+export function hasWordsAfterClip(words: readonly ProviderWord[], clipMs: number, toleranceMs = 0): boolean {
+  return words.some(w => startsAfterClip(w, clipMs, toleranceMs));
+}
+
+/** Plan issue for a transcript that is partly hallucinated; the client shows it as 「转写不可靠…请重说」. */
+export const WORDS_AFTER_CLIP_ISSUE = 'transcript has words after the end of the audio (possible hallucination)';
 
 export async function runAlignAndEdit(req: Request, deps: AlignDeps): Promise<Response> {
   const redactor = createRedactor(collectEnvSecrets(deps.env));
@@ -105,8 +117,11 @@ export async function runAlignAndEdit(req: Request, deps: AlignDeps): Promise<Re
       const clockWarnings = unknownParts.length > 0 ? [`音频时钟存在未标定误差项：${unknownParts.join(', ')}`] : [];
 
       // A clip without usable speech (VAD triggered by noise) is never parsed: a hallucinated 「这个…」 must not edit.
-      const noSpeech = noSpeechReason(timing.normalizedTranscript, timing.words, (meta.encodedSampleCount / meta.encodedSampleRate) * 1000);
-      const mentions = noSpeech ? [] : extractMentions(timing.normalizedTranscript, spans, {
+      const clipMs = (meta.encodedSampleCount / meta.encodedSampleRate) * 1000;
+      const noSpeech = noSpeechReason(timing.normalizedTranscript, timing.words, clipMs, timing.quantumMs);
+      // Any word after the end of the audio makes the whole transcript untrustworthy: never edit from it.
+      const unreliable = noSpeech !== null || hasWordsAfterClip(timing.words, clipMs, timing.quantumMs);
+      const mentions = unreliable ? [] : extractMentions(timing.normalizedTranscript, spans, {
         turnId,
         revision,
         quantumMs: timing.quantumMs,
@@ -114,21 +129,23 @@ export async function runAlignAndEdit(req: Request, deps: AlignDeps): Promise<Re
         toPageTime: offsetMs => offsetToPageTimeMs(meta, offsetMs),
       });
 
-      const intentRes: IntentResolution = noSpeech
-        ? { intent: { operations: [], parserSource: 'deterministic-rule' }, parser: 'skipped(no-speech)', requestMs: 0, warnings: [], redactedEvents: [] }
+      const intentRes: IntentResolution = unreliable
+        ? { intent: { operations: [], parserSource: 'deterministic-rule' }, parser: noSpeech ? 'skipped(no-speech)' : 'skipped(unreliable-transcript)', requestMs: 0, warnings: [], redactedEvents: [] }
         : await resolveTurnIntent(timing.normalizedTranscript, mentions, deps.env, redactor, signal, deps.intentFallback);
 
       const resolveConfig: ResolveConfig = { ...DEFAULT_RESOLVE_CONFIG, ...deps.resolveConfig, configVersion };
       const bindings = resolveMentions(mentions, pointer, scene, resolveConfig);
       const compiled = compileEditPlan(intentRes.intent, bindings, scene, { turnId, revision });
-      const plan = noSpeech ? { ...compiled, issues: [`no speech detected (${noSpeech})`] } : compiled;
+      const plan = noSpeech ? { ...compiled, issues: [`no speech detected (${noSpeech})`] }
+        : unreliable ? { ...compiled, issues: [WORDS_AFTER_CLIP_ISSUE] } : compiled;
 
       const warnings = [
         ...timing.warnings,
         ...spanWarnings,
         ...clockWarnings,
         ...intentRes.warnings,
-        ...(noSpeech ? [`未检测到有效语音（${noSpeech === 'empty-transcript' ? '转写为空' : '所有词的起始时间都超出录音长度，疑似转写幻觉'}），本轮已忽略`] : []),
+        ...(noSpeech ? [`未检测到有效语音（${noSpeech === 'empty-transcript' ? '转写为空' : '所有词的起始时间都超出录音长度，疑似转写幻觉'}），本轮已忽略`]
+          : unreliable ? ['部分词的起始时间超出录音长度，疑似转写幻觉，本轮不执行'] : []),
       ].map(w => tokenRedactor.redactString(w));
 
       const response: AlignmentResponse = {
