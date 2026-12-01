@@ -1,7 +1,9 @@
 // Collapsed-by-default diagnostics (PRD FR-07): transcript, mention order, time source, candidates, reasons, final
 // operations and timings, plus a redacted JSON export. Audio and the full pointer history are opt-in for author tests.
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { buildTrace, summarize } from './trace.ts';
+import { buildTimeline } from './timeline-model.ts';
+import { AlignmentTimeline } from './AlignmentTimeline.tsx';
 import type { TurnRecord } from './engine.ts';
 import type { PointerHistory } from './pointer-tracker.ts';
 import type { SceneSnapshot } from '@spatial/shared/deixis';
@@ -11,6 +13,11 @@ interface Props { last: TurnRecord | null; pointer: PointerHistory; scene: Scene
 export function DiagnosticsPanel({ last, pointer, scene, configVersion }: Props) {
   const [includeAudio, setIncludeAudio] = useState(false);
   const [includeFullPointer, setIncludeFullPointer] = useState(false);
+  // Display only: reads the turn's own record and never changes the exported trace.
+  const timeline = useMemo(() => (last?.alignment && last.request ? buildTimeline({
+    mentions: last.alignment.mentions, plan: last.finalPlan ?? last.alignment.plan, pointer: last.request.pointer,
+    sceneVersion: last.request.scene.version, window: last.window,
+  }) : null), [last]);
   const exportTrace = () => {
     if (!last) return;
     const trace = buildTrace({
@@ -31,16 +38,21 @@ export function DiagnosticsPanel({ last, pointer, scene, configVersion }: Props)
   };
   return (
     <details className="ps-diagnostics" data-testid="diagnostics">
-      <summary>诊断</summary>
-      {!last ? <p>还没有完成的一轮。</p> : (
-        <>
-          <ul>{summarize(last.alignment).map((line, i) => <li key={i}>{line}</li>)}</ul>
-          <p className="ps-mono">{Object.entries(last.timings).map(([k, v]) => `${k}=${v ?? '—'}`).join('  ')}</p>
-          <label><input type="checkbox" checked={includeAudio} onChange={e => setIncludeAudio(e.target.checked)}/> 导出包含 16 kHz 录音（作者测试）</label>
-          <label><input type="checkbox" checked={includeFullPointer} onChange={e => setIncludeFullPointer(e.target.checked)}/> 导出完整指针历史（作者测试）</label>
-          <button type="button" className="ps-chip" onClick={exportTrace}>导出脱敏 JSON</button>
-        </>
-      )}
+      <summary><span>诊断</span><small>{last ? `最近一轮 ${last.turnId}` : '转写、指代、候选与耗时'}</small></summary>
+      <div className="ps-diag-body">
+        {!last ? <p className="ps-diag-empty">还没有完成的一轮。</p> : (
+          <>
+            {timeline && <AlignmentTimeline model={timeline}/>}
+            <ul className="ps-diag-list">{summarize(last.alignment).map((line, i) => <li key={i}>{line}</li>)}</ul>
+            <p className="ps-mono">{Object.entries(last.timings).map(([k, v]) => `${k}=${v ?? '—'}`).join('  ')}</p>
+            <div className="ps-diag-actions">
+              <label><input type="checkbox" checked={includeAudio} onChange={e => setIncludeAudio(e.target.checked)}/> 导出包含 16 kHz 录音（作者测试）</label>
+              <label><input type="checkbox" checked={includeFullPointer} onChange={e => setIncludeFullPointer(e.target.checked)}/> 导出完整指针历史（作者测试）</label>
+              <button type="button" className="ps-btn ps-btn-sm" onClick={exportTrace}>导出脱敏 JSON</button>
+            </div>
+          </>
+        )}
+      </div>
     </details>
   );
 }

@@ -9,6 +9,8 @@ import { DiagnosticsPanel } from './DiagnosticsPanel.tsx';
 import type { Target } from '@spatial/shared/deixis';
 
 const CONNECTION_TEXT = { idle: '未连接', starting: '连接中…', live: '已连接', stopping: '正在断开…', error: '连接失败' } as const;
+/** Display tone only: failures and cancellations must not look like a green success receipt. */
+const receiptTone = (receipt: string) => (receipt.startsWith('未执行') ? 'is-fail' : receipt.startsWith('已取消') ? 'is-muted' : 'is-ok');
 
 export function App({ deps }: { deps: EngineDeps }) {
   const engine = useMemo(() => new PointSpeakEngine(deps), [deps]);
@@ -40,25 +42,30 @@ export function App({ deps }: { deps: EngineDeps }) {
   return (
     <main className="ps-page">
       <header className="ps-header">
-        <div>
-          <h1 className="ps-title">边说边指</h1>
-          <p className="ps-hint">移动指针指着元素或空白处，同时说话。例如：指着 A 说「这个改成红色」，再指着 B 说「这个改成蓝色」；或指着 C 说「把这个挪到这里」并指向留白区。</p>
+        <div className="ps-brandmark">
+          <span className="ps-logo" aria-hidden="true">F</span>
+          <div>
+            <h1 className="ps-title">边说边指</h1>
+            <p className="ps-hint">指着画布上的元素 A–F 或留白处，同时开口说：</p>
+            <p className="ps-phrases"><span>「这个改成红色，这个改成蓝色」</span><span>「把这个挪到这里」</span></p>
+          </div>
         </div>
         <div className="ps-controls">
-          <span className={`ps-conn is-${view.connection}`} data-testid="connection">{CONNECTION_TEXT[view.connection]}{view.rtc && live ? ` · RTC ${view.rtc}` : ''}</span>
+          <span className={`ps-conn is-${view.connection}`} data-testid="connection"><i className="ps-led" aria-hidden="true"/>{CONNECTION_TEXT[view.connection]}{view.rtc && live ? ` · RTC ${view.rtc}` : ''}</span>
           {live || view.connection === 'stopping' || view.connection === 'starting'
             ? <button type="button" className="ps-btn" onClick={() => void engine.stop()} disabled={view.connection === 'stopping'}>停止</button>
             : <button type="button" className="ps-btn ps-btn-primary" onClick={() => void engine.start()} data-testid="start">开始（允许麦克风）</button>}
-          <button type="button" className="ps-btn" onClick={() => engine.sealManually()} disabled={!live || view.turn.phase !== 'capturing'} title="快捷键 Enter">说完</button>
-          <button type="button" className="ps-btn" onClick={() => engine.undo()} disabled={view.scene.past.length === 0}>撤销上一轮</button>
+          <button type="button" className="ps-btn" onClick={() => engine.sealManually()} disabled={!live || view.turn.phase !== 'capturing'} title="快捷键 Enter">说完 <kbd aria-hidden="true">↵</kbd></button>
+          <button type="button" className="ps-btn" onClick={() => engine.undo()} disabled={view.scene.past.length === 0} aria-label="撤销上一轮" title="撤销上一轮">撤销</button>
           <button type="button" className="ps-btn" onClick={() => engine.reset()}>重置</button>
         </div>
       </header>
       {view.error && <p className="ps-error" role="alert">{view.error}</p>}
       <section className="ps-status" aria-live="polite" data-testid="status">
-        <span className={`ps-phase is-${view.turn.phase}`}>{view.status}</span>
+        <span className={`ps-phase is-${view.turn.phase}`}><i className="ps-led" aria-hidden="true"/>{view.status}</span>
+        {view.turn.phase === 'processing' && <span className="ps-substatus">正在定位指代词时间…</span>}
         {view.transcript && <span className="ps-transcript">「{view.transcript}」</span>}
-        {view.receipt && <span className="ps-receipt" data-testid="receipt">{view.receipt}</span>}
+        {view.receipt && <span className={`ps-receipt ${receiptTone(view.receipt)}`} data-testid="receipt">{view.receipt}</span>}
       </section>
       {view.pending && <ClarifyBar pending={view.pending} onPick={onPick} onCancel={() => engine.cancelPending()} error={clarifyError}/>}
       <div className="ps-stage">

@@ -43,9 +43,15 @@ export function PointSpeakScene({ scene, hovered, highlights, landing, canvasRef
           <p className="ps-intro">把森林的温柔带回家。木间 · 雪松无火香薰。</p>
           <div className="ps-price">¥ 168 <span>/ 100 mL · 雪松与佛手柑</span></div>
         </div>
-        <div className="ps-art"><div className="ps-halo"/><div className="ps-bottle"><div className="ps-cap"/><div className="ps-label">木间<span>CEDARWOOD</span></div></div></div>
+        <div className="ps-art">
+          <div className="ps-halo"/>
+          <div className="ps-reeds"><i/><i/><i/><i/><i/></div>
+          <div className="ps-bottle"><div className="ps-cap"/><div className="ps-label">木间<span>CEDARWOOD · 100 mL</span></div></div>
+          <div className="ps-plinth"/>
+          <p className="ps-art-note">N°01 · 雪松与佛手柑</p>
+        </div>
         <div className="ps-band"><p className="ps-eyebrow">SMALL RITUALS, EVERY DAY</p><h2>不必远行，也能亲近自然。</h2></div>
-        <div className="ps-blank" style={{ left: BLANK_ZONE.x, top: BLANK_ZONE.y, width: BLANK_ZONE.width, height: BLANK_ZONE.height }}>留白 · 可以把元素挪到这里</div>
+        <div className="ps-blank" style={{ left: BLANK_ZONE.x, top: BLANK_ZONE.y, width: BLANK_ZONE.width, height: BLANK_ZONE.height }}><span>留白</span><small>可以把元素挪到这里</small></div>
       </div>
       {scene.elements.map(el => {
         const c = ELEMENT_CONTENT[el.id];
