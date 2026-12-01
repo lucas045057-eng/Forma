@@ -12,7 +12,7 @@ import { createRedactor } from './redact.ts';
 import { handleLeave } from './routes/leave.ts';
 import { handleSessions } from './routes/sessions.ts';
 import { signSessionToken, verifySessionToken } from './session.ts';
-import { createGeminiTimingProvider } from './timing-provider.ts';
+import { createGeminiTimingProvider, TRANSIENT_RETRY_BACKOFF_MS } from './timing-provider.ts';
 import { MAX_WAV_BYTES } from './wav-check.ts';
 
 function baseEnv(overrides: Partial<PointSpeakEnv> = {}): PointSpeakEnv {
@@ -634,5 +634,63 @@ describe('align-and-edit validation, Gemini parsing, rules vs LLM fallback and r
     } finally {
       await new Promise<void>(resolve => server.close(() => resolve()));
     }
+  });
+});
+
+describe('timing provider: bounded single retry on transient 429/503', () => {
+  const okPayload = JSON.stringify({ steps: [{ content: [{ text: '这个改成红色', annotations: [] }] }] });
+  const input = { wavBase64: 'UklGRg==', meta: makeAudio(1_600).meta };
+  /** Replies with the given statuses in order and counts the calls. */
+  function scripted(statuses: number[]) {
+    const calls: number[] = [];
+    const fetchImpl = (async () => {
+      const status = statuses[Math.min(calls.length, statuses.length - 1)];
+      calls.push(performance.now());
+      return status === 200 ? new Response(okPayload, { status }) : new Response('{"error":"busy"}', { status });
+    }) as typeof fetch;
+    return { calls, fetchImpl };
+  }
+  const env = baseEnv();
+  const redactor = createRedactor([env.geminiApiKey]);
+
+  it('retries a 429 once after the 600 ms backoff and records the retry honestly', async () => {
+    const { calls, fetchImpl } = scripted([429, 200]);
+    const result = await createGeminiTimingProvider(env, redactor, fetchImpl)(input, new AbortController().signal);
+    expect(calls).toHaveLength(2);
+    expect(calls[1] - calls[0]).toBeGreaterThanOrEqual(TRANSIENT_RETRY_BACKOFF_MS - 20);
+    expect(result.normalizedTranscript).toBe('这个改成红色');
+    expect(result.warnings.join()).toMatch(/瞬时 HTTP 429.*重试 1 次成功/);
+    expect(result.redactedEvents[0]).toMatchObject({ status: 200, transientRetries: 1, retriedStatuses: [429] });
+    expect(result.requestMs).toBeGreaterThanOrEqual(TRANSIENT_RETRY_BACKOFF_MS - 20);
+  });
+
+  it('retries a 503 once too, but a second transient failure still surfaces as 502', async () => {
+    const ok503 = scripted([503, 200]);
+    await expect(createGeminiTimingProvider(env, redactor, ok503.fetchImpl)(input, new AbortController().signal)).resolves.toMatchObject({ redactedEvents: [{ transientRetries: 1, retriedStatuses: [503] }] });
+    const { calls, fetchImpl } = scripted([429, 429, 200]);
+    const error = await createGeminiTimingProvider(env, redactor, fetchImpl)(input, new AbortController().signal).catch(e => e);
+    expect(error).toMatchObject({ status: 502, code: 'TIMING_UPSTREAM_ERROR' });
+    expect(error.message).toMatch(/HTTP 429，已重试 1 次/);
+    expect(calls).toHaveLength(2); // never a third attempt
+  });
+
+  it('does not retry a non-transient 400, and reports no retry on a first-try success', async () => {
+    const bad = scripted([400, 200]);
+    await expect(createGeminiTimingProvider(env, redactor, bad.fetchImpl)(input, new AbortController().signal)).rejects.toMatchObject({ status: 502, code: 'TIMING_UPSTREAM_ERROR', message: '词时间转写失败（HTTP 400）' });
+    expect(bad.calls).toHaveLength(1);
+    const ok = await createGeminiTimingProvider(env, redactor, scripted([200]).fetchImpl)(input, new AbortController().signal);
+    expect(ok.redactedEvents[0]).toMatchObject({ transientRetries: 0 });
+    expect(ok.redactedEvents[0]).not.toHaveProperty('retriedStatuses');
+    expect(ok.warnings.join()).not.toMatch(/重试/);
+  });
+
+  it('aborts immediately when the caller cancels during the backoff wait', async () => {
+    const { calls, fetchImpl } = scripted([429, 200]);
+    const controller = new AbortController();
+    const started = performance.now();
+    setTimeout(() => controller.abort(), 50);
+    await expect(createGeminiTimingProvider(env, redactor, fetchImpl)(input, controller.signal)).rejects.toMatchObject({ status: 499, code: 'ABORTED' });
+    expect(performance.now() - started).toBeLessThan(TRANSIENT_RETRY_BACKOFF_MS - 200);
+    expect(calls).toHaveLength(1);
   });
 });

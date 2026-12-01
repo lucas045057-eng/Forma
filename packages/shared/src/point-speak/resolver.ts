@@ -49,6 +49,19 @@ function coverage(segs: readonly Segment[]): Map<string, number> {
   return out;
 }
 
+/**
+ * Earliest time from which a later mention of the same turn may count an earlier dwell as a rival: the end of the
+ * uninterrupted stay that held the previous mention's onset (or that onset itself when it was not on an element).
+ * The stay the previous 「这个」 was pointing at is already explained by that mention, so in fast speech
+ * (「这个红，这个蓝」 ~0.5 s apart) leaving A for B is the expected hand-over, not a conflict for the second mention.
+ */
+function previousStayEnd(samples: readonly PointerSample[], prevOnsetMs: number): number {
+  const prev = stateAt(samples, prevOnsetMs);
+  if (!prev?.elementId) return prevOnsetMs;
+  for (const s of samples) if (s.timeMs > prevOnsetMs && s.elementId !== prev.elementId) return s.timeMs;
+  return Infinity;
+}
+
 /** When the pointer most recently entered `elementId` at or before t (start of the uninterrupted stay). */
 function entryTime(samples: readonly PointerSample[], t: number, elementId: string): number {
   let entry = -Infinity;
@@ -70,7 +83,7 @@ const ranked = (cov: Map<string, number>) => [...cov.entries()].sort((a, b) => b
  * Candidate B (`bounded-lookback`): keeps a clear onset hit, but checks the onset uncertainty window and recent entry
  * conflicts; when the onset has no element it searches [t − lookback, t + u]. Competing candidates → ambiguous.
  */
-function resolveEntity(m: Mention, t: number, u: number, samples: readonly PointerSample[], scene: SceneSnapshot, config: ResolveConfig): Binding {
+function resolveEntity(m: Mention, t: number, u: number, samples: readonly PointerSample[], scene: SceneSnapshot, config: ResolveConfig, prevOnsetMs: number | null): Binding {
   const known = new Set(scene.elements.map(e => e.id));
   const centre = stateAt(samples, t);
   const centreId = centre?.elementId && known.has(centre.elementId) ? centre.elementId : null;
@@ -93,7 +106,9 @@ function resolveEntity(m: Mention, t: number, u: number, samples: readonly Point
     }
     const entry = entryTime(samples, t, centreId);
     if (t - entry < config.recentEntryMs) {
-      const rivals = ranked(coverage(segments(samples, t - config.lookbackMs, entry))).filter(([id, ms]) => id !== centreId && known.has(id) && ms >= config.minDwellMs);
+      // Only dwell after the previous mention's own stay counts (see previousStayEnd); a single mention keeps the full lookback.
+      const from = prevOnsetMs === null ? t - config.lookbackMs : Math.max(t - config.lookbackMs, previousStayEnd(samples, prevOnsetMs));
+      const rivals = ranked(coverage(segments(samples, from, entry))).filter(([id, ms]) => id !== centreId && known.has(id) && ms >= config.minDwellMs);
       if (rivals.length > 0) {
         return { mentionId: m.id, status: 'ambiguous', alternatives: [element(centreId), ...rivals.map(([id]) => element(id))], evidenceSeqs: seqs,
           reason: `${centreId} entered only ${Math.round(t - entry)} ms before the onset (< ${config.recentEntryMs} ms) after dwelling on ${rivals.map(([id, ms]) => `${id} ${Math.round(ms)} ms`).join(', ')}` };
@@ -170,6 +185,9 @@ export function resolveMentions(mentions: readonly Mention[], history: readonly 
     if (m.startTimeMs == null) return { mentionId: m.id, status: 'unresolved', alternatives: [], evidenceSeqs: [], reason: 'word time missing for this mention' } satisfies Binding;
     if (samples.length === 0) return { mentionId: m.id, status: 'unresolved', alternatives: [], evidenceSeqs: [], reason: `no pointer samples for scene version ${scene.version}` } satisfies Binding;
     const u = m.uncertaintyMs ?? config.defaultUncertaintyMs;
-    return m.role === 'ENTITY' ? resolveEntity(m, m.startTimeMs, u, samples, scene, config) : resolveLocation(m, m.startTimeMs, u, samples, config);
+    const t = m.startTimeMs;
+    // The latest onset of another mention of this turn that precedes this one (null for the first / only mention).
+    const prevOnsetMs = mentions.reduce<number | null>((best, o) => (o !== m && o.startTimeMs != null && o.startTimeMs < t && (best === null || o.startTimeMs > best) ? o.startTimeMs : best), null);
+    return m.role === 'ENTITY' ? resolveEntity(m, t, u, samples, scene, config, prevOnsetMs) : resolveLocation(m, t, u, samples, config);
   });
 }

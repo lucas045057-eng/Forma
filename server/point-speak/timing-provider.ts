@@ -7,6 +7,21 @@ import { ServerHttpError } from './http.ts';
 import type { Redactor } from './redact.ts';
 
 const DEFAULT_GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+const TIMING_TIMEOUT_MS = 20_000;
+/** Transient upstream statuses worth one bounded retry (rate limit / temporarily unavailable). */
+const TRANSIENT_STATUSES = new Set([429, 503]);
+const MAX_TRANSIENT_RETRIES = 1;
+export const TRANSIENT_RETRY_BACKOFF_MS = 600;
+
+/** Resolves after `ms`, or rejects as soon as `signal` aborts (the timer is cleared either way). */
+function abortableDelay(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) { reject(signal.reason); return; }
+    const onAbort = () => { clearTimeout(timer); reject(signal.reason); };
+    const timer = setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve(); }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
 
 export interface TimingResult {
   rawTranscript: string;
@@ -109,36 +124,55 @@ export function createGeminiTimingProvider(
     const model = env.timingModel || 'gemini-3.5-transcribe';
     const wireModel = model.startsWith('models/') ? model : `models/${model}`;
     const apiBase = (env.geminiApiBaseUrl || DEFAULT_GEMINI_API_BASE).replace(/\/+$/, '');
-    const timeout = AbortSignal.timeout(20_000);
+    const timeout = AbortSignal.timeout(TIMING_TIMEOUT_MS);
     const combined = AbortSignal.any([signal, timeout]);
     const t0 = performance.now();
 
+    const requestInit: RequestInit = {
+      method: 'POST',
+      redirect: 'error',
+      signal: combined,
+      headers: { 'x-goog-api-key': env.geminiApiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: wireModel,
+        input: [{ type: 'audio', data: wavBase64, mime_type: 'audio/wav' }],
+        generation_config: {
+          transcription_config: { mode: { type: 'verbatim', timestamp_granularities: ['word'] }, language_codes: ['cmn-Hans-CN'] },
+        },
+      }),
+    };
+
+    // At most one bounded retry, and only for a transient 429/503; every other failure surfaces immediately.
+    const retriedStatuses: number[] = [];
     let res: Response;
-    try {
-      res = await fetchImpl(`${apiBase}/interactions`, {
-        method: 'POST',
-        redirect: 'error',
-        signal: combined,
-        headers: { 'x-goog-api-key': env.geminiApiKey, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: wireModel,
-          input: [{ type: 'audio', data: wavBase64, mime_type: 'audio/wav' }],
-          generation_config: {
-            transcription_config: { mode: { type: 'verbatim', timestamp_granularities: ['word'] }, language_codes: ['cmn-Hans-CN'] },
-          },
-        }),
-      });
-    } catch (error) {
-      if (signal.aborted) throw new ServerHttpError(499, 'ABORTED', '请求已取消');
-      if (timeout.aborted) throw new ServerHttpError(504, 'TIMING_TIMEOUT', '词时间转写超时');
-      throw new ServerHttpError(502, 'TIMING_UNREACHABLE', `无法连接词时间服务：${redactor.redactString(error instanceof Error ? error.message : String(error))}`);
+    for (;;) {
+      try {
+        res = await fetchImpl(`${apiBase}/interactions`, requestInit);
+      } catch (error) {
+        if (signal.aborted) throw new ServerHttpError(499, 'ABORTED', '请求已取消');
+        if (timeout.aborted) throw new ServerHttpError(504, 'TIMING_TIMEOUT', '词时间转写超时');
+        throw new ServerHttpError(502, 'TIMING_UNREACHABLE', `无法连接词时间服务：${redactor.redactString(error instanceof Error ? error.message : String(error))}`);
+      }
+      if (res.ok) break;
+      await res.body?.cancel().catch(() => undefined);
+      const remainingMs = TIMING_TIMEOUT_MS - (performance.now() - t0);
+      const canRetry = retriedStatuses.length < MAX_TRANSIENT_RETRIES
+        && TRANSIENT_STATUSES.has(res.status)
+        && remainingMs > TRANSIENT_RETRY_BACKOFF_MS;
+      if (!canRetry) {
+        const after = retriedStatuses.length > 0 ? `，已重试 ${retriedStatuses.length} 次` : '';
+        throw new ServerHttpError(502, 'TIMING_UPSTREAM_ERROR', `词时间转写失败（HTTP ${res.status}${after}）`);
+      }
+      retriedStatuses.push(res.status);
+      try {
+        await abortableDelay(TRANSIENT_RETRY_BACKOFF_MS, combined);
+      } catch {
+        if (signal.aborted) throw new ServerHttpError(499, 'ABORTED', '请求已取消');
+        throw new ServerHttpError(504, 'TIMING_TIMEOUT', '词时间转写超时');
+      }
     }
 
     const requestMs = Math.round(performance.now() - t0);
-    if (!res.ok) {
-      await res.body?.cancel().catch(() => undefined);
-      throw new ServerHttpError(502, 'TIMING_UPSTREAM_ERROR', `词时间转写失败（HTTP ${res.status}）`);
-    }
 
     let rawText: string;
     try {
@@ -183,6 +217,8 @@ export function createGeminiTimingProvider(
         model,
         status: res.status,
         requestMs,
+        transientRetries: retriedStatuses.length,
+        ...(retriedStatuses.length > 0 ? { retriedStatuses } : {}),
         wordCount: shiftedWords.length,
         transcriptLength: normalizedTranscript.length,
       }),
@@ -196,7 +232,9 @@ export function createGeminiTimingProvider(
       model,
       quantumMs,
       requestMs,
-      warnings: parsed.warnings,
+      warnings: retriedStatuses.length > 0
+        ? [...parsed.warnings, `词时间转写首次遇到瞬时 HTTP ${retriedStatuses.join('/')}，退避 ${TRANSIENT_RETRY_BACKOFF_MS} ms 后重试 1 次成功`]
+        : parsed.warnings,
       redactedEvents,
     };
   };

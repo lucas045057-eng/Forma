@@ -12,6 +12,10 @@ const FILLER = /^(?:嗯|啊|呃|额|哦|唔|好|好的|那么|然后|再|接着|
 // Clause shapes over a token string where mentions are written as ⟨E3⟩ / ⟨L4⟩ (index into the turn's mentions).
 const ENTITY = '⟨E(\\d+)⟩';
 const COLOR_RE = new RegExp(`^(?:把|将|给)?(?:${ENTITY})?(?:的)?(?:背景(?:色|颜色)?)?(?:(?:改|换|变|设|涂|调|刷|弄)(?:成|为|做)?)?(?:成)?(${COLOR_ALT})(?:色|颜色)?(?:的)?$`, 'u');
+// Fast speech often comes back without punctuation (「这个红这个蓝」). Break before every further (把|将|给)⟨E…⟩ — never
+// between 把/将/给 and its entity. Each piece must still be a complete clause on its own, so a dangling mention such
+// as the self-correction 「这个这个改成红色」 still fails the whole utterance instead of being guessed.
+const ENTITY_CLAUSE_START = /(?<![把将给])(?=(?:把|将|给)?⟨E\d+⟩)/u;
 const MOVE_RE = new RegExp(`^(?:把|将)?(?:${ENTITY})?(?:挪|移动|移|放|拖|搬|摆)(?:过去|过来)?(?:到|去|至|在)?⟨L(\\d+)⟩(?:来|去)?$`, 'u');
 
 function colorName(word: string): string | null {
@@ -20,8 +24,8 @@ function colorName(word: string): string | null {
 }
 
 /**
- * Supported shapes per clause (clauses split on punctuation and 然后/再/接着/并且; an entity-less clause
- * refers to the previous clause's entity):
+ * Supported shapes per clause (clauses split on punctuation, 然后/再/接着/并且, and — for unpunctuated fast speech —
+ * right before each further entity mention; an entity-less clause refers to the previous clause's entity):
  *   (把)这个/那个(的背景)(改/换/变/设…)(成)红(色)      → set_background
  *   (把)这个/那个 挪/移/移动/放/拖/搬 到 这里/那里      → move_to
  * Every mention of the turn must be consumed exactly once, otherwise the result is null.
@@ -42,6 +46,7 @@ export function parseIntentByRule(transcript: string, mentions: readonly Mention
   const clauses = tokens
     .replace(/\s+/gu, '')
     .split(/[，,。．.；;！!？?、]+|然后|接着|并且|再把|再将/u)
+    .flatMap(c => c.split(ENTITY_CLAUSE_START))
     .map(c => c.replace(FILLER, ''))
     .filter(Boolean);
   if (clauses.length === 0) return null;

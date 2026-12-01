@@ -106,6 +106,30 @@ describe('resolveMentions', () => {
     expect(second.alternatives).toContainEqual({ kind: 'element', elementId: 'btn-buy' });
   });
 
+  it('SC-03: fast 这个…这个 ~500 ms apart binds [A, B] even when B was entered only 150 ms before the second onset', () => {
+    // A held 0–1350 (first 这个 at 1000), B entered at 1350, second 这个 at 1500.
+    const h = track([[0, 'btn-buy'], [1350, 'btn-save']]);
+    const fast = [mention(1, 'ENTITY', 1000), mention(2, 'ENTITY', 1500)];
+    expect(targets(resolveMentions(fast, h, scene, lookback))).toEqual(['btn-buy', 'btn-save']);
+    expect(targets(resolveMentions(fast, h, scene, instant))).toEqual(['btn-buy', 'btn-save']);
+    // Same hand-over through a short blank gap between A and B.
+    const gap = track([[0, 'btn-buy'], [1200, null], [1350, 'btn-save']]);
+    expect(targets(resolveMentions(fast, gap, scene, lookback))).toEqual(['btn-buy', 'btn-save']);
+  });
+
+  it('SC-03 guard: a single 这个 after the same A → B sweep stays ambiguous, and a new dwell after the first onset still conflicts', () => {
+    const h = track([[0, 'btn-buy'], [1350, 'btn-save']]);
+    const [only] = resolveMentions([mention(1, 'ENTITY', 1500)], h, scene, lookback);
+    expect(only.status).toBe('ambiguous');
+    expect(only.alternatives).toEqual([{ kind: 'element', elementId: 'btn-save' }, { kind: 'element', elementId: 'btn-buy' }]);
+    // First 这个 on C, then a fresh 500 ms dwell on A before B: A is a real rival for the second mention.
+    const detour = track([[0, 'btn-gift'], [700, 'btn-buy'], [1350, 'btn-save']]);
+    const [first, second] = resolveMentions([mention(1, 'ENTITY', 500), mention(2, 'ENTITY', 1500)], detour, scene, lookback);
+    expect(first).toMatchObject({ status: 'resolved', target: { elementId: 'btn-gift' } });
+    expect(second.status).toBe('ambiguous');
+    expect(second.alternatives).toEqual([{ kind: 'element', elementId: 'btn-save' }, { kind: 'element', elementId: 'btn-buy' }]);
+  });
+
   it('targeted re-check: agreeing onset-window and history evidence still resolves', () => {
     // B passed briefly long before; dwell on A 500–1490, then the pointer leaves the canvas. Onset 1500 ± 100.
     const h = track([[0, null], [200, 'btn-save'], [220, null], [500, 'btn-buy'], [1490, 'leave']]);

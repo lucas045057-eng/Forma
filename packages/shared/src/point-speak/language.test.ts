@@ -150,6 +150,29 @@ describe('deterministic intent rules', () => {
     ]);
   });
 
+  it('SC-03: splits unpunctuated fast clauses before each further entity mention', () => {
+    const twoColours = [
+      { kind: 'set_background', targetMentionId: 't1:m1', color: 'red' }, { kind: 'set_background', targetMentionId: 't1:m2', color: 'blue' },
+    ];
+    for (const text of ['这个红这个蓝', '这个改成红色这个改成蓝色', '把这个改成红色那个改成蓝色', '这个红把那个改成蓝色', '这个改成红的 这个改成蓝的']) {
+      expect(parse(text)).toEqual({ parserSource: 'deterministic-rule', operations: twoColours });
+    }
+    // Moves are untouched, also when an unpunctuated colour clause precedes them.
+    expect(parse('把这个挪到这里')?.operations).toEqual([{ kind: 'move_to', targetMentionId: 't1:m1', destinationMentionId: 't1:m2' }]);
+    expect(parse('这个红把那个挪到这里')?.operations).toEqual([
+      { kind: 'set_background', targetMentionId: 't1:m1', color: 'red' }, { kind: 'move_to', targetMentionId: 't1:m2', destinationMentionId: 't1:m3' },
+    ]);
+  });
+
+  it('SC-03: an unpunctuated split never rescues a dangling or self-corrected mention', () => {
+    expect(parse('这个这个改成红色')).toBeNull(); // self-correction: the first 这个 is unexplained
+    expect(parse('这个红这个')).toBeNull(); // trailing mention without a clause
+    expect(parse('那个把这个改成红色')).toBeNull(); // filler 那个 without punctuation is still a mention
+    expect(parse('这个红那个这个蓝')).toBeNull();
+    expect(parse('这个红这个好看一点')).toBeNull(); // second piece outside the grammar fails the whole turn
+    expect(parse('随便这个红')).toBeNull(); // unknown prefix is not dropped by the split
+  });
+
   it('returns null instead of guessing', () => {
     expect(parse('这个……这个改成红色')).toBeNull(); // self-correction leaves a mention unexplained
     expect(parse('那个，把这个改成红色')).toBeNull(); // filler 那个 is still a mention
