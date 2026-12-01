@@ -21,10 +21,12 @@
 | `AGORA_APP_ID` | 是 | 声网 App ID（32 位十六进制字符串） |
 | `AGORA_APP_CERTIFICATE` | 是 | 声网 App Certificate（32 位十六进制字符串；开启主证书后有效） |
 | `SESSION_SIGNING_SECRET` | 是 | ≥32 字符随机密钥，用于签名/验签 `pst1.*` 无状态会话令牌 |
-| `GEMINI_API_KEY` | 是 | 具备 `gemini-3.5-transcribe` Interactions API 权限的 API Key |
+| `GEMINI_API_KEY` | `TIMING_PROVIDER=gemini` 时必填 | 具备 `gemini-3.5-transcribe` Interactions API 权限的 API Key |
+| `DEEPGRAM_API_KEY` | `TIMING_PROVIDER=deepgram` 时必填 | Deepgram API Key（预录 REST `/v1/listen`）；缺失时 `/api/align-and-edit` 返回 `503 NOT_CONFIGURED` |
+| `DEEPGRAM_API_BASE_URL` | 可选 | 默认 `https://api.deepgram.com/v1` |
 | `APP_ORIGIN` | **是** | 允许访问 `/api/*` 的完整源站（含协议与域名，逗号分隔多个预览域，例如 `https://your-app.vercel.app`）；缺失或格式非法会 fail-closed 返回 `503 NOT_CONFIGURED` |
-| `TIMING_PROVIDER` | 建议显式 | 默认 `gemini` |
-| `TIMING_MODEL` | 建议显式 | 默认 `gemini-3.5-transcribe` |
+| `TIMING_PROVIDER` | 建议显式 | `gemini`（默认）或 `deepgram` |
+| `TIMING_MODEL` | 可选 | 未设置时随 provider：`gemini` → `gemini-3.5-transcribe`，`deepgram` → `nova-3`；切换 provider 时请删除或同步修改此项 |
 | `INTENT_PROVIDER` | 建议显式 | `rule-with-llm-fallback`（默认：确定性中文规则 `<1ms` 优先，未命中时再走兜底） |
 | `INTENT_API_BASE_URL` / `INTENT_API_KEY` / `INTENT_MODEL` | 可选 | OpenAI 兼容意图兜底端点（例如 `gpt-6.1-sol`）；未单独配置时会回退读取 `CODING_AGENT_*` |
 | `POINT_SPEAK_CONFIG_VERSION` | 可选 | 默认 `v1`，应与前端 `VITE_POINT_SPEAK_CONFIG_VERSION` 及 `docs/evidence/experiment-config.json` 保持一致 |

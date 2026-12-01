@@ -133,6 +133,7 @@ const SECRET_PATTERNS = [
   /SESSION_SIGNING_SECRET/,
   /VOICE_COPILOT_MLLM_API_KEY/,
   /CODING_AGENT_API_KEY/,
+  /DEEPGRAM_API_KEY/,
 ];
 
 const walkTextFiles = dir => {
@@ -166,7 +167,7 @@ try {
     `
 import { Readable } from 'node:stream';
 const call = async (modPath, bodyObj, extraEnv = {}, headers = {}) => {
-  for (const k of ['AGORA_APP_ID','AGORA_APP_CERTIFICATE','AGORA_CUSTOMER_ID','AGORA_CUSTOMER_SECRET','SESSION_SIGNING_SECRET','GEMINI_API_KEY','APP_ORIGIN']) {
+  for (const k of ['AGORA_APP_ID','AGORA_APP_CERTIFICATE','AGORA_CUSTOMER_ID','AGORA_CUSTOMER_SECRET','SESSION_SIGNING_SECRET','GEMINI_API_KEY','DEEPGRAM_API_KEY','APP_ORIGIN']) {
     delete process.env[k];
   }
   Object.assign(process.env, extraEnv);

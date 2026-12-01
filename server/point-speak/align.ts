@@ -23,7 +23,7 @@ import { checkOrigin, jsonResponse, readJsonBody, ServerHttpError } from './http
 import { resolveTurnIntent, type IntentFallback } from './intent.ts';
 import { createRedactor } from './redact.ts';
 import { verifySessionToken } from './session.ts';
-import { createGeminiTimingProvider, type TimingProvider } from './timing-provider.ts';
+import { createTimingProvider, type TimingProvider } from './timing-provider.ts';
 import { MAX_REQUEST_BYTES, validateAudioPayload } from './wav-check.ts';
 
 export interface AlignDeps {
@@ -84,7 +84,7 @@ export async function runAlignAndEdit(req: Request, deps: AlignDeps): Promise<Re
     const signal = AbortSignal.any([req.signal, budgetController.signal]);
 
     try {
-      const timingProvider = deps.timing ?? createGeminiTimingProvider(deps.env, redactor);
+      const timingProvider = deps.timing ?? createTimingProvider(deps.env, redactor);
       const timing = await timingProvider({ wavBase64, meta }, signal);
       const { spans, warnings: spanWarnings } = providerWordsToSpans(timing.normalizedTranscript, timing.words);
       const { knownMs, unknownParts } = clockUncertaintyMs(meta);

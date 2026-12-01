@@ -5,14 +5,20 @@ import { assertAlignmentResponse } from '../../apps/studio/src/point-speak/api.t
 import { encodeWavPcm16 } from '../../apps/studio/src/point-speak/audio/wav.ts';
 import { runAlignAndEdit } from './align.ts';
 import { isRepeatLeaveAlreadyEnded } from './agora.ts';
-import { readPointSpeakEnv, type PointSpeakEnv } from './env.ts';
+import { collectEnvSecrets, missingNames, readPointSpeakEnv, type PointSpeakEnv } from './env.ts';
 import { jsonResponse } from './http.ts';
 import { toNodeHandler } from './node-adapter.ts';
 import { createRedactor } from './redact.ts';
 import { handleLeave } from './routes/leave.ts';
 import { handleSessions } from './routes/sessions.ts';
 import { signSessionToken, verifySessionToken } from './session.ts';
-import { createGeminiTimingProvider, TRANSIENT_RETRY_BACKOFF_MS } from './timing-provider.ts';
+import {
+  createDeepgramTimingProvider,
+  createGeminiTimingProvider,
+  createTimingProvider,
+  parseDeepgramPayload,
+  TRANSIENT_RETRY_BACKOFF_MS,
+} from './timing-provider.ts';
 import { MAX_WAV_BYTES } from './wav-check.ts';
 
 function baseEnv(overrides: Partial<PointSpeakEnv> = {}): PointSpeakEnv {
@@ -692,5 +698,189 @@ describe('timing provider: bounded single retry on transient 429/503', () => {
     await expect(createGeminiTimingProvider(env, redactor, fetchImpl)(input, controller.signal)).rejects.toMatchObject({ status: 499, code: 'ABORTED' });
     expect(performance.now() - started).toBeLessThan(TRANSIENT_RETRY_BACKOFF_MS - 200);
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe('timing provider: Deepgram Nova-3 pre-recorded REST (TIMING_PROVIDER=deepgram)', () => {
+  const DG_KEY = 'dg_test_fake_key_0123456789abcdef0123';
+  const dgEnv = (overrides: Partial<PointSpeakEnv> = {}) => baseEnv({
+    timingProvider: 'deepgram',
+    timingModel: readPointSpeakEnv({ TIMING_PROVIDER: 'deepgram' }).timingModel,
+    deepgramApiKey: DG_KEY,
+    ...overrides,
+  });
+  const dgWord = (word: string, start: number, end: number, punctuated = word) => ({ word, punctuated_word: punctuated, start, end, confidence: 0.98 });
+  /** Deepgram's zh-CN shape: space-separated words, float seconds; first clause per character, second as multi-char words. */
+  const dgPayload = {
+    metadata: { request_id: 'req-1' },
+    results: {
+      channels: [{
+        alternatives: [{
+          transcript: '这 个 改成 红色， 这个 改成 蓝色。',
+          confidence: 0.97,
+          words: [
+            dgWord('这', 0.19999999, 0.30000001),
+            dgWord('个', 0.30000001, 0.4),
+            dgWord('改成', 0.4, 0.6),
+            dgWord('红色', 0.6, 0.8, '红色，'),
+            dgWord('这个', 1.1199999, 1.3),
+            dgWord('改成', 1.3, 1.5),
+            dgWord('蓝色', 1.5, 1.7, '蓝色。'),
+          ],
+        }],
+      }],
+    },
+  };
+  const pointer: PointerSample[] = [
+    { seq: 1, timeMs: 900, sceneVersion: 0, elementId: 'btn-buy', point: { x: 80, y: 360 }, kind: 'enter' },
+    { seq: 2, timeMs: 1800, sceneVersion: 0, elementId: 'btn-save', point: { x: 240, y: 360 }, kind: 'enter' },
+  ];
+  const tokenFor = (env: PointSpeakEnv) => signSessionToken(
+    { v: 1, sessionId: 's1', channel: 'c1', userUid: 100001, purpose: 'point-speak', issuedAt: 1000, expiresAt: 9_000_000_000 },
+    env.sessionSigningSecret,
+  );
+  const alignRequest = (env: PointSpeakEnv, audio = makeAudio(32_000)) => new Request('http://localhost/api/align-and-edit', {
+    method: 'POST',
+    headers: ORIGIN_HEADER,
+    body: JSON.stringify({ sessionToken: tokenFor(env), turnId: 'turn-dg', revision: 0, configVersion: 'v1', audio, pointer, scene: SAMPLE_SCENE }),
+  });
+  /** Swaps globalThis.fetch so the align route's own factory path (no injected provider) is exercised. */
+  async function withFetch<T>(impl: typeof fetch, run: () => Promise<T>): Promise<T> {
+    const orig = globalThis.fetch;
+    globalThis.fetch = impl;
+    try { return await run(); } finally { globalThis.fetch = orig; }
+  }
+
+  it('reads DEEPGRAM_API_KEY / DEEPGRAM_API_BASE_URL, defaults the model to nova-3, and registers the key as a secret', () => {
+    const env = readPointSpeakEnv({ TIMING_PROVIDER: 'deepgram', DEEPGRAM_API_KEY: ` ${DG_KEY} ` });
+    expect(env).toMatchObject({ timingProvider: 'deepgram', timingModel: 'nova-3', deepgramApiKey: DG_KEY, deepgramApiBaseUrl: 'https://api.deepgram.com/v1' });
+    expect(readPointSpeakEnv({ DEEPGRAM_API_BASE_URL: 'https://dg.example/v1/' }).deepgramApiBaseUrl).toBe('https://dg.example/v1');
+    expect(readPointSpeakEnv({}).timingModel).toBe('gemini-3.5-transcribe'); // gemini default unchanged
+    expect(collectEnvSecrets(env)).toContain(DG_KEY);
+    expect(missingNames(readPointSpeakEnv({ TIMING_PROVIDER: 'deepgram' }), ['DEEPGRAM_API_KEY'])).toEqual(['DEEPGRAM_API_KEY']);
+  });
+
+  it('joins words without CJK spaces, maps float seconds to ms and gives exact UTF-8 byte spans', () => {
+    const parsed = parseDeepgramPayload(dgPayload)!;
+    expect(parsed.rawTranscript).toBe('这 个 改成 红色， 这个 改成 蓝色。');
+    expect(parsed.normalizedTranscript).toBe('这个改成红色，这个改成蓝色。');
+    const bytes = Buffer.from(parsed.normalizedTranscript, 'utf8');
+    for (const w of parsed.words) expect(bytes.subarray(w.startIndex!, w.endIndex!).toString('utf8')).toBe(w.text);
+    expect(parsed.words.map(w => [w.text, w.startIndex, w.endIndex, w.startOffsetMs, w.endOffsetMs])).toEqual([
+      ['这', 0, 3, 200, 300], ['个', 3, 6, 300, 400], ['改成', 6, 12, 400, 600], ['红色，', 12, 21, 600, 800],
+      ['这个', 21, 27, 1120, 1300], ['改成', 27, 33, 1300, 1500], ['蓝色。', 33, 42, 1500, 1700],
+    ]);
+    expect(parsed.warnings).toEqual([]);
+    // Latin words keep their separating space (and its byte); a word without times keeps null offsets, never 0.
+    const mixed = parseDeepgramPayload({ results: { channels: [{ alternatives: [{ transcript: 'OK Google 这个', words: [dgWord('OK', 0.1, 0.2), dgWord('Google', 0.2, 0.5), { word: '这个' }] }] }] } })!;
+    expect(mixed.normalizedTranscript).toBe('OK Google这个');
+    expect(mixed.words.map(w => [w.startIndex, w.endIndex, w.startOffsetMs])).toEqual([[0, 2, 100], [3, 9, 200], [9, 15, null]]);
+    // Silence and a transcript without words[] are reported, and a payload with no alternative is rejected.
+    expect(parseDeepgramPayload({ results: { channels: [{ alternatives: [{ transcript: '', words: [] }] }] } })?.warnings).toEqual(['未识别到有效语音文本']);
+    expect(parseDeepgramPayload({ results: { channels: [{ alternatives: [{ transcript: '这 个 改成 红色', words: [] }] }] } })).toMatchObject({ normalizedTranscript: '这个改成红色', warnings: ['转写结果未返回词级时间戳'] });
+    expect(parseDeepgramPayload({ results: { channels: [] } })).toBeNull();
+    expect(parseDeepgramPayload(null)).toBeNull();
+  });
+
+  it('runs a full SC-01 turn through the factory: one REST call with raw WAV bytes, both 「这个」 bound in order', async () => {
+    const env = dgEnv();
+    const audio = makeAudio(32_000);
+    const seen: Array<{ url: string; init: RequestInit }> = [];
+    const res = await withFetch((async (url: string, init: RequestInit) => {
+      seen.push({ url, init });
+      return new Response(JSON.stringify(dgPayload), { status: 200 });
+    }) as unknown as typeof fetch, () => runAlignAndEdit(alignRequest(env, audio), { env, now: () => 5000 }));
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    assertAlignmentResponse(data);
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0].url).toBe('https://api.deepgram.com/v1/listen?model=nova-3&language=zh-CN&punctuate=true&smart_format=true');
+    expect(seen[0].init.method).toBe('POST');
+    expect(seen[0].init.headers).toEqual({ Authorization: `Token ${DG_KEY}`, 'Content-Type': 'audio/wav' });
+    expect(Buffer.from(seen[0].init.body as Uint8Array).equals(Buffer.from(audio.wavBase64, 'base64'))).toBe(true);
+
+    expect(data.provider).toMatchObject({ timingProvider: 'deepgram', timingModel: 'nova-3', intentParser: 'deterministic-rule' });
+    expect(data.normalizedTranscript).toBe('这个改成红色，这个改成蓝色。');
+    expect(data.mentions.map((m: { text: string; startTimeMs: number | null }) => [m.text, m.startTimeMs])).toEqual([['这个', 1200], ['这个', 2120]]);
+    expect(data.plan.status).toBe('ready');
+    expect(data.plan.operations).toEqual([
+      { kind: 'set_background', targetMentionId: 'turn-dg:m1', elementId: 'btn-buy', color: '#d64541' },
+      { kind: 'set_background', targetMentionId: 'turn-dg:m2', elementId: 'btn-save', color: '#2f6fd6' },
+    ]);
+    // ±uncertainty is never narrower than the 50 ms quantum floor, despite millisecond-precise float seconds.
+    for (const m of data.mentions as Array<{ uncertaintyMs: number }>) expect(m.uncertaintyMs).toBeGreaterThanOrEqual(25);
+    expect(JSON.stringify(data)).not.toContain(DG_KEY);
+  });
+
+  it('keeps the quantum at or above 50 ms for millisecond-precise word times', async () => {
+    const env = dgEnv();
+    const payload = { results: { channels: [{ alternatives: [{ transcript: '这个', words: [dgWord('这个', 0.213, 0.347)] }] }] } };
+    const result = await createDeepgramTimingProvider(env, createRedactor([DG_KEY]), (async () => new Response(JSON.stringify(payload))) as typeof fetch)(
+      { wavBase64: 'UklGRg==', meta: makeAudio(1_600).meta }, new AbortController().signal);
+    expect(result.quantumMs).toBe(50);
+    expect(result.redactedEvents[0]).toMatchObject({ provider: 'deepgram', model: 'nova-3', status: 200, transientRetries: 0, wordCount: 1 });
+  });
+
+  it('returns 503 NOT_CONFIGURED naming only DEEPGRAM_API_KEY when the key is missing, without calling upstream', async () => {
+    const env = dgEnv({ deepgramApiKey: '' });
+    let calls = 0;
+    const res = await withFetch((async () => { calls += 1; return new Response('{}'); }) as typeof fetch,
+      () => runAlignAndEdit(alignRequest(env), { env, now: () => 5000 }));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ code: 'NOT_CONFIGURED', message: '服务端缺少配置：DEEPGRAM_API_KEY' });
+    expect(calls).toBe(0);
+  });
+
+  it('retries a 429 once after the 600 ms backoff, then succeeds and records the retry', async () => {
+    const env = dgEnv();
+    const calls: number[] = [];
+    const fetchImpl = (async () => {
+      calls.push(performance.now());
+      return calls.length === 1 ? new Response(`{"err_code":"TOO_MANY_REQUESTS","key":"${DG_KEY}"}`, { status: 429 }) : new Response(JSON.stringify(dgPayload));
+    }) as typeof fetch;
+    const result = await createTimingProvider(env, createRedactor(collectEnvSecrets(env)), fetchImpl)(
+      { wavBase64: makeAudio(1_600).wavBase64, meta: makeAudio(1_600).meta }, new AbortController().signal);
+    expect(calls).toHaveLength(2);
+    expect(calls[1] - calls[0]).toBeGreaterThanOrEqual(TRANSIENT_RETRY_BACKOFF_MS - 20);
+    expect(result.normalizedTranscript).toBe('这个改成红色，这个改成蓝色。');
+    expect(result.warnings.join()).toMatch(/瞬时 HTTP 429.*重试 1 次成功/);
+    expect(result.redactedEvents[0]).toMatchObject({ provider: 'deepgram', transientRetries: 1, retriedStatuses: [429] });
+    expect(JSON.stringify(result)).not.toContain(DG_KEY);
+  });
+
+  it('never leaks the key: a second 429, a 401 echoing it, and a network error quoting it are all redacted', async () => {
+    const env = dgEnv();
+    const run = (impl: typeof fetch) => withFetch(impl, () => runAlignAndEdit(alignRequest(env), { env, now: () => 5000 }));
+
+    let n = 0;
+    const twice429 = await run((async () => { n += 1; return new Response(`Token ${DG_KEY}`, { status: 429 }); }) as typeof fetch);
+    expect(twice429.status).toBe(502);
+    const twiceText = await twice429.text();
+    expect(JSON.parse(twiceText)).toEqual({ code: 'TIMING_UPSTREAM_ERROR', message: '词时间转写失败（HTTP 429，已重试 1 次）' });
+    expect(n).toBe(2);
+
+    const echo401 = await run((async () => new Response(`invalid credentials Token ${DG_KEY}`, { status: 401 })) as typeof fetch);
+    expect(echo401.status).toBe(502);
+    const echoText = await echo401.text();
+
+    const netErr = await run((async () => { throw new Error(`connect failed: Authorization: Token ${DG_KEY}`); }) as typeof fetch);
+    expect(netErr.status).toBe(502);
+    const netText = await netErr.text();
+    expect(JSON.parse(netText).code).toBe('TIMING_UNREACHABLE');
+
+    for (const text of [twiceText, echoText, netText]) {
+      expect(text).not.toContain(DG_KEY);
+      expect(text).not.toContain(DG_KEY.slice(0, 16));
+    }
+  });
+
+  it('keeps the Gemini path for TIMING_PROVIDER=gemini and still rejects unknown providers with 503', async () => {
+    const redactor = createRedactor([]);
+    const input = { wavBase64: 'UklGRg==', meta: makeAudio(1_600).meta };
+    const geminiOk = (async () => new Response(JSON.stringify({ steps: [{ content: [{ text: '这个', annotations: [] }] }] }))) as typeof fetch;
+    await expect(createTimingProvider(baseEnv(), redactor, geminiOk)(input, new AbortController().signal)).resolves.toMatchObject({ provider: 'gemini', model: 'gemini-3.5-transcribe' });
+    await expect(createTimingProvider(baseEnv({ timingProvider: 'whisper' }), redactor, geminiOk)(input, new AbortController().signal))
+      .rejects.toMatchObject({ status: 503, code: 'NOT_CONFIGURED', message: '不支持的 TIMING_PROVIDER：whisper' });
   });
 });

@@ -452,6 +452,10 @@ POINT_SPEAK_CONFIG_VERSION=v1
 TIMING_PROVIDER=gemini
 TIMING_MODEL=gemini-3.5-transcribe
 GEMINI_API_KEY=
+# 或 Deepgram 预录 REST（TIMING_MODEL 未设置时默认 nova-3）：
+# TIMING_PROVIDER=deepgram
+# DEEPGRAM_API_KEY=
+# DEEPGRAM_API_BASE_URL=https://api.deepgram.com/v1
 
 # 意图解析默认优先走确定性规则；兜底轻量模型可直接复用上面的同源 Key 或实际提供的兼容端点：
 INTENT_PROVIDER=rule-with-llm-fallback

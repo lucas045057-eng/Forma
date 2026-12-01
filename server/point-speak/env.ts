@@ -15,6 +15,8 @@ export interface PointSpeakEnv {
   timingModel: string;
   geminiApiKey: string;
   geminiApiBaseUrl: string;
+  deepgramApiKey: string;
+  deepgramApiBaseUrl: string;
   intentProvider: string;
   intentModel: string;
   intentApiBaseUrl: string;
@@ -37,6 +39,7 @@ export function readPointSpeakEnv(raw: Record<string, string | undefined> = proc
   const vendor = str(raw, 'VOICE_COPILOT_VENDOR');
   const mllmKey = str(raw, 'VOICE_COPILOT_MLLM_API_KEY');
   const geminiKey = str(raw, 'GEMINI_API_KEY') || (vendor === 'gemini_live' ? mllmKey : '');
+  const timingProvider = str(raw, 'TIMING_PROVIDER', 'gemini');
 
   return {
     agoraAppId: str(raw, 'AGORA_APP_ID'),
@@ -48,10 +51,13 @@ export function readPointSpeakEnv(raw: Record<string, string | undefined> = proc
     appOrigin: str(raw, 'APP_ORIGIN'),
     configVersion: str(raw, 'POINT_SPEAK_CONFIG_VERSION', 'v1'),
     sessionTtlSec: parseTtl(raw.POINT_SPEAK_SESSION_TTL_SEC),
-    timingProvider: str(raw, 'TIMING_PROVIDER', 'gemini'),
-    timingModel: str(raw, 'TIMING_MODEL', 'gemini-3.5-transcribe'),
+    timingProvider,
+    // The default model follows the provider, so TIMING_PROVIDER=deepgram alone selects nova-3.
+    timingModel: str(raw, 'TIMING_MODEL', timingProvider === 'deepgram' ? 'nova-3' : 'gemini-3.5-transcribe'),
     geminiApiKey: geminiKey,
     geminiApiBaseUrl: str(raw, 'GEMINI_API_BASE_URL', 'https://generativelanguage.googleapis.com/v1beta').replace(/\/+$/, ''),
+    deepgramApiKey: str(raw, 'DEEPGRAM_API_KEY'),
+    deepgramApiBaseUrl: str(raw, 'DEEPGRAM_API_BASE_URL', 'https://api.deepgram.com/v1').replace(/\/+$/, ''),
     intentProvider: str(raw, 'INTENT_PROVIDER', 'rule-with-llm-fallback'),
     intentModel: str(raw, 'INTENT_MODEL'),
     intentApiBaseUrl: str(raw, 'INTENT_API_BASE_URL'),
@@ -69,6 +75,7 @@ export function collectEnvSecrets(env: PointSpeakEnv): string[] {
     env.agoraCustomerSecret,
     env.sessionSigningSecret,
     env.geminiApiKey,
+    env.deepgramApiKey,
     env.intentApiKey,
     env.codingAgentApiKey,
   ].filter(Boolean);
@@ -85,6 +92,7 @@ const ENV_FIELD_NAMES = {
   AGORA_CUSTOMER_SECRET: 'agoraCustomerSecret',
   SESSION_SIGNING_SECRET: 'sessionSigningSecret',
   GEMINI_API_KEY: 'geminiApiKey',
+  DEEPGRAM_API_KEY: 'deepgramApiKey',
 } as const;
 
 export function isLoopbackUrl(rawUrl: string): boolean {
