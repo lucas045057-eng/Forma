@@ -7,7 +7,8 @@
 // pitch stayed at 242–254 Hz (periodicity 0.97–0.99) started a turn on every burst and kept a finished one from
 // sealing. The gate acts only on positive evidence of such a machine tone: one pitch class that dominates the steady
 // stretches (≥ 250 ms at one pitch) over the last ~10 s, at least 0.6 s in total, spread over at least 3 separate
-// seconds (speech rarely holds one pitch that long; a hum keeps coming back). Once learned, frames that match that pitch
+// seconds, and also heard below the voiced threshold between bursts for ≥ 0.3 s (speech rarely holds one pitch that
+// long, and between phrases there is silence; a hum keeps sounding). Once learned, frames that match that pitch
 // are background — they neither start a turn nor keep one open. Everything else, and everything while no hum is
 // learned, is exactly the energy VAD: speech never has to "prove" itself (level tones, weak consonants and soft
 // speech are found as before). The first seconds of a new hum can still start a turn; the server drops a turn
@@ -76,6 +77,17 @@ const HUM_DOMINANCE = 0.6;
 const HUM_MIN_SECONDS_SPREAD = 3;
 const HUM_SPREAD_WINDOW = 10;
 const BUCKET_MIN_FRAMES = 5;
+/**
+ * Review r2: the class must also be heard as background for at least this long within the memory — in frames below
+ * the voiced threshold (≥ MATCH periodicity), or past the first BACKGROUND_STRETCH_MS of one unbroken steady
+ * stretch. The turn-34 hum kept sounding at −55 ~ −60 dBFS between bursts, and a continuous hum holds its pitch for
+ * seconds; repeated speech has real silence between phrases and no syllable holds one pitch for a second, so slow
+ * level-tone speech is never learned.
+ */
+const HUM_MIN_BACKGROUND_SECONDS = 0.3;
+const BACKGROUND_STRETCH_MS = 1000;
+/** Review r2: a pending pre-speech run expires after this long without a speech frame (hum frames are neutral). */
+const PENDING_RUN_MAX_GAP_MS = 200;
 /** A frame matches a learned hum when it is at least this periodic and its class (or its ×3 class) is this close. */
 const MATCH_PERIODICITY = 0.6;
 const MATCH_OCTAVES = Math.log2(1.045);
@@ -106,6 +118,10 @@ export class EnergyVad {
   private silentFrames = 0;
   // Hum statistics: decayed periodic time (in frames) per pitch class, their total, and the learned hum class.
   private readonly classWeight = new Float64Array(CLASS_BINS);
+  /** Decayed count of below-threshold periodic frames per class (the hum heard between bursts). */
+  private readonly backgroundWeight = new Float64Array(CLASS_BINS);
+  /** Pre-speech: hum frames since the pending run's last speech frame. */
+  private pendingGap = 0;
   private periodicWeight = 0;
   private humClass: number | null = null;
   private readonly decay: number;
@@ -189,9 +205,12 @@ export class EnergyVad {
   }
 
   /** Updates the hum statistics with one frame and returns whether that frame matches the learned hum. */
-  private trackHum(p: Pitch): boolean {
+  private trackHum(p: Pitch, voiced: boolean): boolean {
     if (!this.config.steadyToneGate) return false;
-    for (let b = 0; b < CLASS_BINS; b++) this.classWeight[b] *= this.decay;
+    for (let b = 0; b < CLASS_BINS; b++) { this.classWeight[b] *= this.decay; this.backgroundWeight[b] *= this.decay; }
+    if (!voiced && p && p.periodicity >= MATCH_PERIODICITY && p.hz > 0) {
+      this.backgroundWeight[Math.floor(pitchClass(p.hz) * CLASS_BINS) % CLASS_BINS] += 1;
+    }
     this.periodicWeight *= this.decay;
     if (p && p.periodicity >= LEARN_PERIODICITY && p.hz > 0) {
       const c = pitchClass(p.hz);
@@ -212,6 +231,7 @@ export class EnergyVad {
       else {
         for (const held of this.stretchBins.splice(0)) this.learn(held);
         this.learn(bin);
+        if (this.stretchLen > BACKGROUND_STRETCH_MS / this.config.frameMs) this.backgroundWeight[bin] += 1;
       }
     } else { this.stretchClass = null; this.stretchLen = 0; this.stretchBins = []; }
     if (++this.bucketFrames >= 1000 / this.config.frameMs) {
@@ -247,6 +267,8 @@ export class EnergyVad {
     let spread = 0;
     for (let m = seen; m; m &= m - 1) spread += 1;
     if (spread < HUM_MIN_SECONDS_SPREAD) return null;
+    const background = this.backgroundWeight[(best + CLASS_BINS - 1) % CLASS_BINS] + this.backgroundWeight[best] + this.backgroundWeight[(best + 1) % CLASS_BINS];
+    if (background < (HUM_MIN_BACKGROUND_SECONDS * 1000) / this.config.frameMs) return null;
     // Weighted centre of the three bins (circular).
     let acc = 0;
     for (const d of [-1, 0, 1]) acc += d * this.classWeight[(best + d + CLASS_BINS) % CLASS_BINS];
@@ -260,7 +282,7 @@ export class EnergyVad {
     // Noise floor: follow quiet frames quickly, loud frames only very slowly (unchanged by the hum gate).
     if (!voiced) this.noiseDb += (db - this.noiseDb) * 0.05;
     else this.noiseDb += 0.002;
-    const hum = this.trackHum(f.pitch);
+    const hum = this.trackHum(f.pitch, voiced);
     const speech = voiced && !hum;
     const minSpeechFrames = Math.ceil(this.config.minSpeechMs / this.config.frameMs);
     const silenceFrames = Math.ceil(this.config.silenceMs / this.config.frameMs);
@@ -268,11 +290,15 @@ export class EnergyVad {
       if (speech) {
         if (this.voicedRun === 0) this.candidateStart = frame;
         this.voicedRun += 1;
+        this.pendingGap = 0;
         if (this.voicedRun >= minSpeechFrames) {
           this.inSpeech = true; this.silentFrames = 0; this.lastVoicedEnd = frame + this.frameLen;
           return [{ type: 'speech-start', frame: this.candidateStart }];
         }
-      } else if (!voiced) this.voicedRun = 0; // a loud frame at the hum's pitch neither starts nor breaks a run
+      } else if (!voiced) this.voicedRun = 0;
+      // A loud frame at the hum's pitch neither starts nor breaks a run — for a bounded time only, so a short noise
+      // cannot leave an onset pending through seconds of hum and backdate the next command.
+      else if (this.voicedRun > 0 && ++this.pendingGap * this.config.frameMs > PENDING_RUN_MAX_GAP_MS) this.voicedRun = 0;
       return [];
     }
     // In speech, frames at the hum's pitch count as silence, so the hum cannot hold a finished command open.

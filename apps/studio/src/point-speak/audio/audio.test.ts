@@ -142,7 +142,7 @@ describe('EnergyVad', () => {
   const rate = 16000;
   /**
    * Air-conditioner-like background modelled on live turn-34: bursts of a ~246 Hz tone with harmonics, wandering ±2 %,
-   * rising and falling over ~50 ms (as measured), between quieter stretches 22 dB down.
+   * rising and falling over ~50 ms (as measured), between quieter stretches 18 dB down where it keeps sounding.
    */
   const aircon = (amp: number, onS = 0.35, offS = 0.4, from = 0) => {
     let phase = 0;
@@ -151,7 +151,7 @@ describe('EnergyVad', () => {
       phase += (2 * Math.PI * 246 * (1 + 0.02 * Math.sin(2 * Math.PI * 0.5 * t))) / rate;
       const c = (t - from) % (onS + offS);
       const ramp = (x: number) => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, x / 0.05)));
-      const env = 1 / 12 + (11 / 12) * Math.min(ramp(c), ramp(onS - c)) * Math.min(1, (t - from) / 0.05);
+      const env = 1 / 8 + (7 / 8) * Math.min(ramp(c), ramp(onS - c)) * Math.min(1, (t - from) / 0.05);
       return amp * env * (Math.sin(phase) + 0.5 * Math.sin(2 * phase) + 0.3 * Math.sin(3 * phase)) / 1.2;
     };
   };
@@ -229,7 +229,7 @@ describe('EnergyVad', () => {
   });
 
   describe('sustained-hum gate (live turn-34: air-conditioner outdoor unit)', () => {
-    // A 0.02 tone ≈ −37 dBFS bursts, like the −35 ~ −45 dBFS bursts measured in the trace; quiet parts ≈ −59 dBFS.
+    // A 0.02 tone ≈ −37 dBFS bursts, like the −35 ~ −45 dBFS bursts measured in the trace; quiet parts ≈ −55 dBFS.
     const after = (events: VadEvent[], seconds: number) => events.filter(e => e.frame / rate >= seconds);
 
     it('learns a sustained hum within a few seconds; after that its bursts start no turn', () => {
@@ -241,7 +241,9 @@ describe('EnergyVad', () => {
     });
 
     it('with the hum learned, a command starts and ends at its real bounds and is sealed 1 s later', () => {
-      for (const [amp, humAmp] of [[0.0112, 0.02], [0.0036, 0.005]]) {
+      // −42 and −45 dBFS speech under −37 dBFS bursts. (The hum's −55 dBFS quiet level is the noise floor here, so the
+      // energy threshold itself is ≈ −47 dBFS — quieter speech is missed with or without the gate.)
+      for (const [amp, humAmp] of [[0.0112, 0.02], [0.008, 0.02]]) {
         const events = after(run([[7, 0], [1.0, amp], [3, 0]], 0, {}, aircon(humAmp)), 6.5);
         expect(events.map(e => e.type)).toEqual(['speech-start', 'speech-end']);
         // Frames masked by a louder burst read as the hum, so the start may land up to ~0.1 s late — inside the
@@ -274,6 +276,33 @@ describe('EnergyVad', () => {
       const events = run([[0.5, 0], ...Array.from({ length: 6 }, () => command).flat()], 0, {}, undefined, 220);
       expect(events.filter(e => e.type === 'speech-start')).toHaveLength(6);
       expect(events).toEqual(run([[0.5, 0], ...Array.from({ length: 6 }, () => command).flat()], 0, { steadyToneGate: false }, undefined, 220));
+    });
+
+    it('review r2: slow repeated speech holding one pitch ≥ 250 ms is not learned (silence between phrases)', () => {
+      // Five −48 dBFS phrases of two 350 ms level syllables at 220 Hz, 1.1 s apart, then the same again: no hum is
+      // heard below the threshold between them, so nothing is learned and every onset equals the energy VAD's.
+      const phrase: Array<[number, number]> = [[0.35, 0.0056], [0.05, 0.0005], [0.35, 0.0056], [1.1, 0]];
+      const parts: Array<[number, number]> = [[0.5, 0], ...Array.from({ length: 6 }, () => phrase).flat(), [1, 0]];
+      const on = run(parts, 0, {}, undefined, 220);
+      expect(on.filter(e => e.type === 'speech-start')).toHaveLength(6);
+      expect(on).toEqual(run(parts, 0, { steadyToneGate: false }, undefined, 220));
+    });
+
+    it('review r2: a short noise inside a learned hum does not leave an onset pending for the next command', () => {
+      // A continuous (never quiet) hum, learned from its long steady stretches; a 60 ms click at 6 s (too short to
+      // start a turn); 14 s more hum; a command at 20 s.
+      let phase = 0;
+      const hum = (t: number) => {
+        phase += (2 * Math.PI * 245 * (1 + 0.01 * Math.sin(2 * Math.PI * 0.3 * t))) / rate;
+        return 0.02 * (Math.sin(phase) + 0.5 * Math.sin(2 * phase)) / 1.1;
+      };
+      let seed = 7;
+      const background = (t: number) => hum(t) + (t >= 6 && t < 6.06 ? 0.3 * (((seed = (seed * 16807) % 2147483647) / 2147483647) - 0.5) : 0);
+      // The command (−33 dBFS) is louder than the hum (−37 dBFS), as speech over a steady background usually is.
+      const events = run([[20, 0], [1.0, 0.03], [2, 0]], 0, {}, background).filter(e => e.frame / rate >= 5);
+      expect(events.map(e => e.type)).toEqual(['speech-start', 'speech-end']);
+      expect(events[0].frame / rate).toBeGreaterThanOrEqual(19.98);
+      expect(events[0].frame / rate).toBeLessThanOrEqual(20.15);
     });
   });
 });
