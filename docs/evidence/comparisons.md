@@ -1,7 +1,7 @@
 # 方案对比与选型证据（三组关键取舍）
 
 > 本文件详细记录 Forma「边说边指」开发过程中三组核心备选方案的同条件对照、源码规则差异、真机区分样本拆解与最终取舍理由，供 `recipe.md` 第 4 节查阅与复验。  
-> 关联证据：[`comparison.csv`](./comparison.csv)（10 轮同条件离线回放）、[`trials.csv`](./trials.csv)（11 轮真人实测指标）、[`live-trials-report.md`](./live-trials-report.md)（真人五场景明细）、[`managed-mode-live-bench.json`](./managed-mode-live-bench.json)（声网 v2.14 Managed Mode 控制面与 Chromium 三轮实测抓包）、[`ai-factchecks.md`](./ai-factchecks.md)（一手官方文档核验）、[`decisions.md`](./decisions.md)（架构决策台账）。
+> 关联证据：[`comparison.csv`](./comparison.csv)（11 轮同条件离线回放）、[`trials.csv`](./trials.csv)（12 轮真人实测指标）、[`live-trials-report.md`](./live-trials-report.md)（真人五场景明细）、[`managed-mode-live-bench.json`](./managed-mode-live-bench.json)（声网 v2.14 Managed Mode 控制面与 Chromium 三轮实测抓包）、[`ai-factchecks.md`](./ai-factchecks.md)（一手官方文档核验）、[`decisions.md`](./decisions.md)（架构决策台账）。
 
 ---
 
@@ -10,13 +10,13 @@
 编辑类交互与闲聊助手的容错完全不同——错改一个按钮或把元素移错位置，比停下来让用户点选确认更伤体验。全部三组方案比较统一按以下四条判据排序：
 
 1. **零静默误改**：宁可在高冲突时暂停澄清，也不猜测性修改错误元素；
-2. **容忍真实的手口异步**：真人经常先指完移开再开口（10 轮主测人手均早于开口 `155–1764 ms`）；
+2. **容忍真实的手口异步**：真人经常先指完移开再开口（11 轮主测人手均早于开口 `155–1764 ms`）；
 3. **冲突时低成本恢复**：澄清确认直接复用已有绑定与意图，零重录、零重转写；
 4. **真实环境抗噪与低延迟**：面对桌面持续主机风噪（`-35 ~ -45 dBFS`）仍能稳定收音、低延迟返回词级时间。
 
 | 编号 | 对比维度 | 未采用备选方案 | 最终采用方案 | 评估方式 | 最具区分度的样本 / 场景 |
 |---|---|---|---|---|---|
-| 对比 1 | 指代对齐策略 | 基线 A：`instant`（仅查开口瞬时） | 方案 B：`bounded-lookback`（有界回看 + 冲突澄清） | **10 轮真人样本同条件离线回放**（[`comparison.csv`](./comparison.csv)） | SC-04 先指后说（`ptt-sc04-turn-12`、`auto-sc04-turn-26`）与 SC-05 快扫三元素（`ptt-sc05-turn-15`、`auto-sc05-turn-7`） |
+| 对比 1 | 指代对齐策略 | 基线 A：`instant`（仅查开口瞬时） | 方案 B：`bounded-lookback`（有界回看 + 冲突澄清） | **11 轮真人样本同条件离线回放**（[`comparison.csv`](./comparison.csv)） | SC-05 三卡片匀速快扫（`ptt-sc05-3cards-turn-1`，`instant` 静默盲改中间卡片 E）、SC-04 先指后说（`ptt-sc04-turn-12`、`auto-sc04-turn-26`）与 SC-05 快扫三元素（`ptt-sc05-turn-15`、`auto-sc05-turn-7`） |
 | 对比 2 | 语音与词时间架构 | Agora ConvoAI v2.14 [Managed Mode](https://docs.agora.io/en/ai/build/managed-mode)（2A 纯流式对齐 / 2B 混合实时字幕+播报）；以及同链路 Gemini `gemini-3.5-transcribe` | Agora 无状态单轨 RTC + 16 kHz 旁路 Deepgram `nova-3` 预录词时间 | **一手官方文档/源码核查 + 本地隔离工作树 Chromium 端到端抓包实测**（[`managed-mode-live-bench.json`](./managed-mode-live-bench.json)） | SC-01 双改色（`ptt-sc01-turn-1`）与 SC-03 半秒快说（`ptt-sc03-turn-8`，两「这个」仅隔 `640 ms`） |
 | 对比 3 | 主机噪声治理 | 单点修补前端能量 VAD（6 个已回滚 commit：`0b06cd6→9cd6efd`） | 整体交互兜底：`ANS` + 按住空格 PTT + 服务端越界幻觉拦截（`ac6da7a→044a2b8`） | **同一台电脑 `-35 ~ -45 dBFS` 主机噪声实测对照** | 持续主机风噪下 5 轮 PTT 主测（底噪降至 `-64.6 ~ -80.4 dBFS`，5/5 稳定通过） |
 
@@ -36,7 +36,7 @@
 
 ### 1.2 同条件 10 轮真人样本离线回放结果
 
-使用同一份原始词起音、同一份鼠标轨迹与同一份场景快照，通过以下命令离线回放全部 **10 轮主测真人样本**（5 轮按住空格 PTT + 5 轮早期自动 VAD，完整 CSV 见 [`comparison.csv`](./comparison.csv)）：
+使用同一份原始词起音、同一份鼠标轨迹与同一份场景快照，通过以下命令离线回放全部 **11 轮主测真人样本**（6 轮按住空格 PTT + 5 轮早期自动 VAD，完整 CSV 见 [`comparison.csv`](./comparison.csv)）：
 
 ```bash
 pnpm replay:point-speak -- --input docs/evidence/live-traces --out-csv docs/evidence/comparison.csv
@@ -44,12 +44,12 @@ pnpm replay:point-speak -- --input docs/evidence/live-traces --out-csv docs/evid
 
 **汇总对比**：
 
-| 策略（同批 10 轮真人样本） | 自动命中 (`ready`) | 静默误改 | 澄清防误改 (`clarify`) | 直接未命中 (`unresolved`) | 差异样本 |
+| 策略（同批 11 轮真人样本） | 自动命中 (`ready`) | 静默误改 | 澄清防误改 (`clarify`) | 直接未命中 (`unresolved`) | 差异样本 |
 |---|---:|---:|---:|---:|---|
-| 基线 A：`instant`（未采用） | `6` | `0` | `0` | **`4`** | 2 轮 SC-04 + 2 轮 SC-05 全部失败 |
-| 方案 B：`bounded-lookback`（最终） | **`8`** | `0` | **`2`** | **`0`** | 2 轮 SC-04 准确召回；2 轮 SC-05 澄清兜底 |
+| 基线 A：`instant`（未采用） | `6` | **`1`** | `0` | **`4`** | 2 轮 SC-04 + 2 轮 SC-05 直接未命中；三卡片匀速快扫静默盲改中间卡片 E |
+| 方案 B：`bounded-lookback`（最终） | **`8`** | `0` | **`3`** | **`0`** | 2 轮 SC-04 准确召回；3 轮 SC-05（含三卡片）澄清兜底 |
 
-**10 轮逐例结果对照**：
+**11 轮逐例结果对照**：
 
 | 样本 (`caseId`) | 场景 | 实际口令 | 基线 A (`instant`) | 方案 B (`bounded-lookback`) | 是否区分 |
 |---|---|---|---|---|---|
@@ -58,39 +58,46 @@ pnpm replay:point-speak -- --input docs/evidence/live-traces --out-csv docs/evid
 | [`ptt-sc03-turn-8`](./live-traces/PTT-SC-03-turn-8.json) | SC-03 | 「这个红这个蓝」（两词隔 `640 ms`） | `ready` (`card-01` 红 / `card-02` 蓝) | `ready` (`card-01` 红 / `card-02` 蓝) | 否 |
 | [`ptt-sc04-turn-12`](./live-traces/PTT-SC-04-turn-12.json) | **SC-04** | 「这个改成红色。」（离 B `301 ms`） | **`unresolved`** | **`ready` (`btn-save` 红)** | **是** |
 | [`ptt-sc05-turn-15`](./live-traces/PTT-SC-05-turn-15.json) | **SC-05** | 「这个改成蓝色。」（扫 B→A→C） | **`unresolved`** | **`clarify` (`[A, B]`)** | **是** |
+| [`ptt-sc05-3cards-turn-1`](./live-traces/PTT-SC-05-3cards-turn-1.json) | **SC-05** | 「把这个改成红色」（匀速扫 D→E→F） | **`ready` (`card-02` 红，静默盲改)** | **`clarify` (`[E, D, F]`)** | **是** |
 | [`auto-sc01-turn-4`](./live-traces/SC-01-turn-4.json) | SC-01 | 「把这个改成红色,这个改成蓝色。」 | `ready` (`btn-buy` 红 / `btn-save` 蓝) | `ready` (`btn-buy` 红 / `btn-save` 蓝) | 否 |
 | [`auto-sc02-turn-6`](./live-traces/SC-02-turn-6.json) | SC-02 | 「把这个挪到这里」 | `ready` (`btn-buy -> (490,324)`) | `ready` (`btn-buy -> (490,324)`) | 否 |
 | [`auto-sc03-turn-5`](./live-traces/SC-03-turn-5.json) | SC-03 | 「这个红这个蓝」（两词隔 `800 ms`） | `ready` (`btn-buy` 红 / `btn-save` 蓝) | `ready` (`btn-buy` 红 / `btn-save` 蓝) | 否 |
 | [`auto-sc04-turn-26`](./live-traces/SC-04-turn-26.json) | **SC-04** | 「这个改成红色。」（离 A `442 ms`） | **`unresolved`** | **`ready` (`btn-buy` 红)** | **是** |
 | [`auto-sc05-turn-7`](./live-traces/SC-05-turn-7.json) | **SC-05** | 「这个改成红色。」（扫 A→B→C） | **`unresolved`** | **`clarify` (`[B, A]`) → 点选 B 生效** | **是** |
 
-### 1.3 四个区分样本的毫秒级拆解
+### 1.3 五个区分样本的毫秒级拆解
 
-1. **SC-04 先指后说 · [`ptt-sc04-turn-12`](./live-traces/PTT-SC-04-turn-12.json)**（PTT 主测）
+1. **SC-05 三卡片匀速快扫 · [`ptt-sc05-3cards-turn-1`](./live-traces/PTT-SC-05-3cards-turn-1.json)**（PTT 补录，唯一出现静默误改的样本）
+   - 行为轨迹：一句「把这个改成红色」中匀速扫过 **D（`card-01`，`817 ms`）→ E（`card-02`，`587 ms`）→ F（`card-03`，`622 ms`）**。Deepgram 把「把这个」合成一个词（`720–1440 ms`），「这个」按比例插值到进入 E 后 `+201 ms`，不确定度扩到 `±725 ms`。
+   - 基线 A：开口瞬间指针正在 E 上，直接 `ready` 把 `card-02` 改红；可三张卡停留几乎均等，这是一次**静默盲改**。
+   - 方案 B：起音窗口横跨 D/E/F，E 只占 `40%`（`< dominance 60%`），拒绝盲猜，弹出三元素澄清条 `[E, D, F]`。`resolver.ts` 实录判定：
+     > `onset window ±725 ms spans card-02, card-01, card-03; card-02 holds 40% (< 60%)`
+
+2. **SC-04 先指后说 · [`ptt-sc04-turn-12`](./live-traces/PTT-SC-04-turn-12.json)**（PTT 主测）
    - 行为轨迹：指针在 **B（`btn-save`）** 停留 `3362 ms`，随后移入留白区 **`301 ms`** 才说出「这个改成红色。」（起音不确定度 `u = ±83.8 ms`）。
    - 基线 A：开口瞬间鼠标已在留白区，直接 `unresolved`。
    - 方案 B：在 `[−1500, +84] ms` 窗口内检索到唯一元素 `btn-save`（窗口内停留 `1199 ms`），直接召回并改红。`resolver.ts` 实录判定：
      > `no target at the onset; btn-save is the only element touched within the lookback window [−1500, +84] ms`
 
-2. **SC-04 先指后说带擦边 · [`auto-sc04-turn-26`](./live-traces/SC-04-turn-26.json)**（自动 VAD）
+3. **SC-04 先指后说带擦边 · [`auto-sc04-turn-26`](./live-traces/SC-04-turn-26.json)**（自动 VAD）
    - 行为轨迹：离开 **A（`btn-buy`）** 后 **`442 ms`** 才开口，途中极短擦过 **B（`btn-save`）** 仅 **`11 ms`**。
    - 基线 A：开口瞬间在留白区，直接 `unresolved`。
    - 方案 B：在 `[−1500, +103] ms` 窗口内统计出 `btn-buy` 停留 `1067 ms` vs `btn-save` 仅 `11 ms`，因 `11 ms < minDwellMs (80 ms)` 且满足 `> 2 ×` 优势比，自动滤除擦边并召回 A。`resolver.ts` 实录判定：
      > `no target at the onset; btn-buy dwelt 1067 ms vs btn-save 11 ms within the lookback window [−1500, +103] ms`
 
-3. **SC-05 划过三元素 · [`ptt-sc05-turn-15`](./live-traces/PTT-SC-05-turn-15.json)**（PTT 主测）
+4. **SC-05 划过三元素 · [`ptt-sc05-turn-15`](./live-traces/PTT-SC-05-turn-15.json)**（PTT 主测）
    - 行为轨迹：一句「这个改成蓝色。」前后快速扫过 **B（`505 ms`）→ 留白（`239 ms`）→ A（`16 ms + 342 ms`）→ C（`351 ms`）**。词起音落在 B/A 间隙，`±88.3 ms` 窗口尾部在 `+69 ms` 处擦入刚到达的 A（窗口内 `16 ms`）。
    - 基线 A：起音落在空白间隙，直接 `unresolved`。
    - 方案 B：检测到“回看历史主停留 `btn-save`（`505 ms`）”与“起音窗口新进入 `btn-buy`（`16 ms`）”指向不同元素，拒绝盲猜，弹出澄清条 `[A, B]`。`resolver.ts` 实录判定：
      > `no target at the onset; the onset window and the earlier history point at different elements: btn-save 505 ms, btn-buy 16 ms within [−1500, +88] ms`
 
-4. **SC-05 划过三元素并零重转写恢复 · [`auto-sc05-turn-7`](./live-traces/SC-05-turn-7.json)**（自动 VAD）
+5. **SC-05 划过三元素并零重转写恢复 · [`auto-sc05-turn-7`](./live-traces/SC-05-turn-7.json)**（自动 VAD）
    - 行为轨迹：快速扫过 **A→B→C**，起音落入 A/B 之间 `163 ms` 缝隙，历史主停留 `btn-buy`（`749 ms`）与 `±85.1 ms` 窗口内刚进入的 `btn-save`（`48 ms`）冲突。
    - 对比结果：基线 A 直接 `unresolved`；方案 B 弹出澄清条 `[B, A]`，用户点击 **B** 后本地直接复用已解析意图，**`0 ms` 重转写**完成改红。
 
 ### 1.4 选型理由与诚实边界
 
-- **为什么选 B**：当用户手完全停稳再开口时（SC-01～SC-03，6 轮），A 与 B 表现完全一致；但在真实操作更常见的“先指后说”和“快速扫过”里（4 轮），B 用“高冲突时点选一次澄清”换回了 **10/10 零误改、零直接失手**，且不牺牲 SC-03 半秒双指代的精度（靠 `rivalCutoff` 切掉第一词停留）。
+- **为什么选 B**：当用户手完全停稳再开口时（SC-01～SC-03，6 轮），A 与 B 表现完全一致；但在真实操作更常见的“先指后说”和“快速扫过”里（5 轮），A 4 轮直接 `unresolved`、1 轮静默盲改，B 用“高冲突时点选一次澄清”换回了 **11/11 零静默误改、零直接失手**，且不牺牲 SC-03 半秒双指代的精度（靠 `rivalCutoff` 切掉第一词停留）。
 - **明确边界**：若离开元素超过 `1500 ms`、快速连读导致 ASR 吞字，或匀速扫过三元素未留下任何优势停留，方案 B 依然会退回澄清或 `unresolved`——这正是“零静默误改”优先级的刻意设计。
 
 ---
@@ -149,7 +156,7 @@ pnpm replay:point-speak -- --input docs/evidence/live-traces --out-csv docs/evid
 | 引擎 | 中文词时间步进与格式 | 实测延迟与稳定性 | 线上角色 |
 |---|---|---|---|
 | `gemini-3.5-transcribe`（默认零额外凭据） | `100 ms` 步进，中文按单字切分，`start_index` 为 UTF-8 字节下标（见 [`ai-factchecks.md`](./ai-factchecks.md) FC-04） | 实测单轮耗时 **`3–4.2 s`**，免费层连续多轮试测频繁触发 `429` 限流 | 保留为官方默认配置（无 Deepgram Key 时开箱即跑） |
-| `deepgram` `nova-3`（当前线上） | 11/11 轮实测严格 **`80 ms`** 步进（代码设 `50 ms` 下限兜底），UTF-8 字节跨度一致 | 10 轮主测 ASR 耗时 **`82–1264 ms`**，中位数 **`335 ms`**，连续实测零 `429` | **当前线上默认**，同时结合确定性中文规则解析（`0 ms`）压低整轮体感延迟 |
+| `deepgram` `nova-3`（当前线上） | 12/12 轮实测严格 **`80 ms`** 步进（代码设 `50 ms` 下限兜底），UTF-8 字节跨度一致 | 11 轮主测 ASR 耗时 **`82–1264 ms`**，中位数 **`269 ms`**，连续实测零 `429` | **当前线上默认**，同时结合确定性中文规则解析（`0 ms`）压低整轮体感延迟 |
 
 ---
 

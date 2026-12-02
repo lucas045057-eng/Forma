@@ -3,6 +3,7 @@ caseId,mode,sourceMode,configVersion,transcript,intentBeforeTest,instantStatus,i
 "ptt-sc02-turn-6","replay","live","v1","把这个挪到这里","A(btn-buy) move to blank point (517,287) (PTT)","ready","btn-buy->(517,287)","ready","btn-buy->(517,287)","false"
 "ptt-sc03-turn-8","replay","live","v1","这个红这个蓝","D(card-01)->red; E(card-02)->blue fast speech ~0.5s (PTT)","ready","card-01:#d64541; card-02:#2f6fd6","ready","card-01:#d64541; card-02:#2f6fd6","false"
 "ptt-sc04-turn-12","replay","live","v1","这个改成红色。","leave B(btn-save) to blank then turn B red (PTT)","unresolved","unresolved(unresolved)","ready","btn-save:#d64541","true"
+"ptt-sc05-3cards-turn-1","replay","live","v1","把这个改成红色","sweep D(card-01)->E(card-02)->F(card-03) uniformly with one mention; trigger 3-card clarify without silent wrong edit (PTT)","ready","card-02:#d64541","clarify","clarify(ambiguous)","true"
 "ptt-sc05-turn-15","replay","live","v1","这个改成蓝色。","sweep B->A->C with one mention; trigger clarify without wrong edit (PTT)","unresolved","unresolved(unresolved)","clarify","clarify(ambiguous)","true"
 "auto-sc01-turn-4","replay","live","v1","把这个改成红色,这个改成蓝色。","A(btn-buy)->red; B(btn-save)->blue; C(btn-gift) untouched","ready","btn-buy:#d64541; btn-save:#2f6fd6","ready","btn-buy:#d64541; btn-save:#2f6fd6","false"
 "auto-sc02-turn-6","replay","live","v1","把这个挪到这里","A(btn-buy) move to blank point","ready","btn-buy->(490,324)","ready","btn-buy->(490,324)","false"
