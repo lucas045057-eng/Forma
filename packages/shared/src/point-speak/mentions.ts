@@ -77,8 +77,11 @@ export function clockUncertaintyMs(meta: AudioClipMeta): { knownMs: number; unkn
   return { knownMs, unknownParts };
 }
 
-const MENTION_PATTERN = /([这那])([个里儿])/gu;
-const roleOf = (second: string): MentionRole => (second === '个' ? 'ENTITY' : 'LOCATION');
+// ENTITY 这/那 + 个块张条项 (这块、那张卡片), LOCATION 这/那 + 里儿边处 (这边、那处). 么/样 never match, so the
+// connectives 那么/这么/这样/那样 stay plain text; 处理 is a verb (「那处理一下」), not a place.
+const MENTION_PATTERN = /([这那])([个块张条项]|[里儿边]|处(?!理))/gu;
+const ENTITY_CLASSIFIERS = new Set(['个', '块', '张', '条', '项']);
+const roleOf = (second: string): MentionRole => (ENTITY_CLASSIFIERS.has(second) ? 'ENTITY' : 'LOCATION');
 
 export interface ExtractOptions {
   turnId: string;
@@ -95,7 +98,7 @@ export interface ExtractOptions {
 }
 
 /**
- * Finds 这个/那个 (ENTITY) and 这里/那里/这儿/那儿 (LOCATION) in transcript order. Repeated words are kept
+ * Finds 这个/那个/这块/那张/这条/这项 (ENTITY) and 这里/那里/这儿/那儿/这边/那处 (LOCATION) in transcript order. Repeated words are kept
  * as separate mentions. The onset comes from the word span containing the first character: the provider offset
  * itself when the span starts there (per-character providers); when a multi-character word contains it, a linear
  * estimate inside the word with the whole word duration as uncertainty. The onset is never shifted later.

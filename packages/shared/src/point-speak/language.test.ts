@@ -120,6 +120,14 @@ describe('mentions', () => {
     expect(extractMentions('这个', [], turn)[0]).toMatchObject({ startTimeMs: null, uncertaintyMs: null });
   });
 
+  it('finds natural classifiers (这块/那张/这条/那项, 这边/那处) but never the connectives 那么/这么/这样/那样', () => {
+    const found = (text: string) => extractMentions(text, [], turn).map(m => [m.text, m.role, m.charStart]);
+    expect(found('把这块挪到这边，那张卡片放那处')).toEqual([['这块', 'ENTITY', 1], ['这边', 'LOCATION', 5], ['那张', 'ENTITY', 8], ['那处', 'LOCATION', 13]]);
+    expect(found('这条和那项都改成红色')).toEqual([['这条', 'ENTITY', 0], ['那项', 'ENTITY', 3]]);
+    expect(found('那么这样改，这么做那样也行')).toEqual([]);
+    expect(found('那处理一下这个')).toEqual([['这个', 'ENTITY', 5]]); // 处理 is a verb, not a place
+  });
+
   it('maps clip offsets to page time in the capture frame domain, not the 16 kHz encoded domain', () => {
     const meta: AudioClipMeta = {
       clipId: 'c', sourceSampleRate: 48000, sourceStartFrame: 480000, sourceFrameCount: 96000, encodedSampleRate: 16000, encodedSampleCount: 32000, channels: 1,
@@ -171,6 +179,29 @@ describe('deterministic intent rules', () => {
     expect(parse('这个红那个这个蓝')).toBeNull();
     expect(parse('这个红这个好看一点')).toBeNull(); // second piece outside the grammar fails the whole turn
     expect(parse('随便这个红')).toBeNull(); // unknown prefix is not dropped by the split
+  });
+
+  it('parses an entity followed by a common noun and the new classifiers natively (0 ms rule)', () => {
+    const twoColours = [
+      { kind: 'set_background', targetMentionId: 't1:m1', color: 'red' }, { kind: 'set_background', targetMentionId: 't1:m2', color: 'blue' },
+    ];
+    for (const text of ['把这个按钮改成红色，把那张卡片改成蓝色', '这个按钮红这张卡片蓝', '这块元素的背景换成红色，那条组件变成蓝的']) {
+      expect(parse(text)).toEqual({ parserSource: 'deterministic-rule', operations: twoColours });
+    }
+    const move = [{ kind: 'move_to', targetMentionId: 't1:m1', destinationMentionId: 't1:m2' }];
+    expect(parse('把这块挪到这边')?.operations).toEqual(move);
+    expect(parse('把那个图标移到那处')?.operations).toEqual(move);
+    expect(parse('那么把这张卡片放到这儿')?.operations).toEqual(move);
+  });
+
+  it('leaves freer sentences with the new mentions to the model fallback instead of failing on "no mention"', () => {
+    const text = '这张卡片和这个按钮都换成红色';
+    expect(mentionsOf(text, perChar(text)).map(m => m.role)).toEqual(['ENTITY', 'ENTITY']); // reaches intent.ts with mentions
+    expect(parse(text)).toBeNull(); // outside the rule grammar → LLM fallback, not a silent guess
+    expect(parse('这个按钮按钮改成红色')).toBeNull(); // at most one noun after the mention
+    expect(parse('把这里按钮改成红色')).toBeNull(); // a noun after a location does not make it an entity
+    expect(parse('这么改成红色')).toBeNull(); // 这么 is not a mention
+    expect(parse('那样挪到这边')).toBeNull(); // 那样 is not an entity
   });
 
   it('returns null instead of guessing', () => {
