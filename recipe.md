@@ -1,27 +1,31 @@
 # Forma「边说边指」实现笔记
 
-**在线试用**：<https://forma-point-speak.vercel.app>（免登录，桌面 Chrome/Edge）  
-**最短试用**：点「开始」，边指 **A→B** 边说「把这个改成红色，这个改成蓝色」，停顿 1 s 或按 `Enter` 提交；环境吵时切「按住空格说」。「诊断」可导出 JSON。
+**在线试用**：<https://forma-point-speak.vercel.app>（免登录/免 Key，桌面 Chrome/Edge）  
+**最短试用**：点「开始」等 `已连接` → 边指 **A→B** 说「把这个改成红色，这个改成蓝色」或 **A→留白**「把这个挪到这里」（停 1 s/`Enter` 封口；环境吵切「按住空格说」，松开即交）→ 展开「诊断」看时间轴与导出 JSON。
 
 ---
 
 ## 1. 怎样实现？
 
-**工作流**：两个模型读源码各写 `PRD`/`TechStack`，第三个模型裁定基线；写业务代码前先跑 [`probe.mjs`](scripts/point-speak/probe.mjs) 锁定时间来源；开发中一个模型实现并写测试，另一个独立复审。
+**开发工作流**：先由 GPT-6 Pro 与 Gemini Neon 基于源码分产 `PRD`/`TechStack`，Carbon 裁决基线；写业务代码前先跑 [`probe.mjs`](scripts/point-speak/probe.mjs) 锁定时间源与粒度。正式开发由 Opus 5.5 串行实现测试、Astra 6.2 独立复审、Carbon 关键裁决。
 
-**核心思路**：旧版「先点再说」只传一个元素，接不住一句话里的多个「这个」。我不用网络到达时刻，而是把**录音里每个词的起音**和**鼠标轨迹**统一换算到 `performance.now()` 时间轴，按时间对号入座：
+**具体实现**：旧版「先点再说」只传一个选中元素，无法处理一句话里的多个「这个」。我的核心做法是不信网络到达时刻，而是把**录音里的词起音**和**画布上的鼠标轨迹**统一换算到浏览器的 `performance.now()` 时间轴上，按时间对号入座：
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/point-speak/forma-point-speak-dataflow-dark.svg" />
   <img alt="Forma「边说边指」端到端数据流" src="./docs/point-speak/forma-point-speak-dataflow.svg" />
 </picture>
 
-1. **同源采集（图 01–02）**：[`sessions.ts`](server/point-speak/routes/sessions.ts) 签发独立频道与短期令牌，[`agora-transport.ts`](apps/studio/src/point-speak/agora-transport.ts) 经声网 RTC 开单轨麦克风并送入本地采集，不挂后台 Agent；[`pointer-tracker.ts`](apps/studio/src/point-speak/pointer-tracker.ts) 记录鼠标轨迹，[`clock-map.ts`](apps/studio/src/point-speak/audio/clock-map.ts) 把采样帧线性拟合到页面时钟，真机误差 3.8–23 ms。
-2. **切片取词时间（图 03）**：封口后浏览器以零延迟加窗 sinc 重采样到 16 kHz（[`resample-16k.ts`](apps/studio/src/point-speak/audio/resample-16k.ts)，预计算多相系数后 5 s 音频 187→7 ms），[`timing-provider.ts`](server/point-speak/timing-provider.ts) 调 Deepgram 取逐词起音，[`align.ts`](server/point-speak/align.ts) 拦掉起音超出录音长度的幻觉词。
-3. **对号入座（图 04）**：[`mentions.ts`](packages/shared/src/point-speak/mentions.ts) 找出「这个、这块、这边」等指代并换算到页面时钟，[`resolver.ts`](packages/shared/src/point-speak/resolver.ts) 回查当时轨迹：「把这个改成红色把这个改成蓝色」里两个「这个」在 1.20 s 与 2.72 s，鼠标分别在 **A**、**B**，各绑各的；开口时刚离开元素，则回看 1.5 s 内的主停留，并滤掉不足 80 ms 的擦边。
-4. **原子执行或澄清（图 05）**：规则解析不调模型，[`apply.ts`](packages/shared/src/point-speak/apply.ts) 一次生效、可整轮撤销；证据冲突就停在 [`ClarifyBar.tsx`](apps/studio/src/point-speak/ClarifyBar.tsx) 让用户点选，不重录、不重转写。
+以一次真机提问 **「把这个改成红色把这个改成蓝色」**（`ptt-sc01-turn-1`，鼠标先指 **A** 再移到 **B**）为例，整句顺着上图从左到右走完只需 4 步：
 
-**新增代码与复现**（[`vercel.json`](vercel.json) 独立部署，变量见 [`env.ts`](server/point-speak/env.ts)）：
+1. **同源采集（图 01–02）**：点击「开始」后，[`sessions.ts`](server/point-speak/routes/sessions.ts) 签发无状态独立频道 `ps_*` 与 `AccessToken2`，[`agora-transport.ts`](apps/studio/src/point-speak/agora-transport.ts) 通过声网 RTC 打开单轨麦克风（`AEC/ANS/AGC`）并共享给本地音频采集（仅做鉴权与采集，不挂空转后台 Agent，见 §2）。同时，[`pointer-tracker.ts`](apps/studio/src/point-speak/pointer-tracker.ts) 持续记下 30 秒鼠标轨迹（`enter/leave` 立即落盘 `point + elementId`），[`clock-map.ts`](apps/studio/src/point-speak/audio/clock-map.ts) 实时拟合音频采样帧到 `performance.now()` 的换算直线（真机误差 `3.8–23.0 ms`；因浏览器缺 `getInputTimestamp()`，硬件采集偏移 `captureOffsetMs` 诚实置 `null`）。
+2. **切片转写拿词时间（图 03）**：说完封口（停顿 1 s 或松开空格）后，浏览器用零群延迟 Sinc 重采样为 `16 kHz` WAV 上传；[`timing-provider.ts`](server/point-speak/timing-provider.ts) 调 Deepgram `nova-3` 拿回逐词起音（实测中文 `80 ms` 步进，设 `50 ms` 下限防脆边界），[`align.ts`](server/point-speak/align.ts) 拦截起始时间超出录音总长的幻觉词。
+3. **按时间对号入座（图 04）**：[`mentions.ts`](packages/shared/src/point-speak/mentions.ts) 按 UTF-8 字节映射抽出两个「这个」，换算到网页时钟分别是录音第 `1.20 s` 与 `2.72 s`；[`resolver.ts`](packages/shared/src/point-speak/resolver.ts) 回查轨迹——`1.20 s` 时鼠标正停在 **A**，直接绑定并截断 A 的停留防干扰后半句，`1.52 s` 后到 `2.72 s` 时鼠标已移到 **B**，稳稳绑定 B（若开口时刚移开，则在 `1500 ms` 内回看主停留并过滤 `< 80 ms` 擦边）。
+4. **原子执行或零重录澄清（图 05）**：规则解析 `0 ms` 产出改色计划，由 [`apply.ts`](packages/shared/src/point-speak/apply.ts) 一次性生效并支持整轮撤销；遇到多元素冲突则停在 [`ClarifyBar.tsx`](apps/studio/src/point-speak/ClarifyBar.tsx) 点选确认，无需重录重转写。
+
+线上版仅保留同页受控「木间商品页」（剥离旧工作台与 Three.js），体感延迟花在重采样（`183–635 ms`）与 ASR（`82–1264 ms`），网络 RTT 不引入任何对齐抖动。
+
+**新增代码与复现**（[`vercel.json`](vercel.json) 独立部署，配置 `.env.point-speak` 见 [`env.ts`](server/point-speak/env.ts)）：
 
 ```text
 packages/shared/src/point-speak/   共享纯函数（mentions / resolver / apply）
@@ -31,15 +35,12 @@ scripts/point-speak/ & tests/      构建、探针、离线回放与 Playwright 
 ```
 
 ```dotenv
-APP_ORIGIN=http://127.0.0.1:3101   # 必填；线上填生产域名（如 https://forma-point-speak.vercel.app），否则接口返回 503 NOT_CONFIGURED
+APP_ORIGIN=http://127.0.0.1:3101  # 线上部署填你的 Vercel 域名，否则接口返回 503
 AGORA_APP_ID=...
 AGORA_APP_CERTIFICATE=...
 SESSION_SIGNING_SECRET=...
-TIMING_PROVIDER=deepgram           # 或 gemini（配 GEMINI_API_KEY）
+TIMING_PROVIDER=deepgram          # 或 gemini（配 GEMINI_API_KEY）
 DEEPGRAM_API_KEY=...
-# 可选：规则未命中时的 LLM 意图兜底
-#   INTENT_PROVIDER=gemini + GEMINI_API_KEY + INTENT_MODEL
-#   或 OpenAI 兼容接口 INTENT_API_BASE_URL / INTENT_API_KEY / INTENT_MODEL（未配置时回退 CODING_AGENT_*）
 ```
 
 ```bash
@@ -54,36 +55,24 @@ pnpm replay:point-speak -- --input docs/evidence/live-traces --out-csv docs/evid
 
 ## 2. 怎样摸索？
 
-最关键的一次核查，是**能否直接从声网拿到用户词时间**。AI 起初说开 `TranscriptHelperMode.WORD` 即可；我翻了 [`SttMessage.proto`](https://docs.agora.io/en/realtime-media/speech-to-text/build/process-transcription-data/parse-data) 和 [`sub-render.ts`](https://github.com/AgoraIO-Conversational-AI/agent-client-toolkit-ts/blob/4bd25ab2799ddaa0e1a6f484a7fbcd37f56ab815/src/rendering/sub-render.ts#L736-L739)，发现它只给助手播报做逐字高亮，用户转写没有词时间。我追问（[截图](docs/evidence/AI%E5%AF%B9%E8%AF%9D%E6%88%AA%E5%9B%BE/agora-deep-research-prompt.jpg)）：
+最影响实现的一次核查，是确认**能不能直接从声网拿用户词时间**。AI 记混旧协议和接口模式时说得依然很肯定：看它说开 `TranscriptHelperMode.WORD` 能拿逐词时间，我就想用它定位两个「这个」；又看它说改完能调 [`/speak`](https://docs.agora.io/en/api-reference/api-ref/conversational-ai/speak) 让原 `mllm` 助手念回执。结果我真去翻了 [`SttMessage.proto`](https://docs.agora.io/en/realtime-media/speech-to-text/build/process-transcription-data/parse-data)、[`sub-render.ts#L736-L739`](https://github.com/AgoraIO-Conversational-AI/agent-client-toolkit-ts/blob/4bd25ab2799ddaa0e1a6f484a7fbcd37f56ab815/src/rendering/sub-render.ts#L736-L739)、[转录结构](https://agoraio.zendesk.com/hc/en-us/articles/43777229474836-What-s-the-structure-of-Conversational-AI-transcription) 和 [`/join`](https://docs.agora.io/en/api-reference/api-ref/conversational-ai/join)，发现 `WORD` 只给助手说话做卡拉 OK 高亮，拿不到用户的词时间；`mllm` 不支持 `/speak`，BYOK 级联缺第三方 TTS Key（追问见 [`agora-deep-research-prompt.jpg`](docs/evidence/AI%E5%AF%B9%E8%AF%9D%E6%88%AA%E5%9B%BE/agora-deep-research-prompt.jpg)，AI 推荐流式与 Managed 混合见 [`ai-managed-mode-suggestion.jpg`](docs/evidence/AI%E5%AF%B9%E8%AF%9D%E6%88%AA%E5%9B%BE/ai-managed-mode-suggestion.jpg)，实测仍无用户词时间）。两条路都不通，我就砍掉静音空转的后台 Agent，走浏览器 16 kHz 旁路（完整 AI 错判原证与一手核验见 [`ai-factchecks.md`](docs/evidence/ai-factchecks.md)）。
 
-> 有没有什么方法能够用声网同时也能解决这个时间问题……
-
-AI 给了两条路（[截图](docs/evidence/AI%E5%AF%B9%E8%AF%9D%E6%88%AA%E5%9B%BE/ai-managed-mode-suggestion.jpg)）：
-
-> 用 RTM `user.transcription` 的实时增量包首现时刻减去本地 VAD 实测延迟做对齐……
->
-> 最稳混合方案（推荐）：声网 Managed Mode 真实负责说话中 <300ms 实时字幕 + 改完后调……`/speak` 真人声播报……词时间对齐依然保留你已跑通的 16kHz……旁路
-
-我没有照做，而是另建隔离工作树实测（[`managed-mode-live-bench.json`](docs/evidence/managed-mode-live-bench.json)）：30 个用户字幕包 `wordsCount` 全为 0；`ares` 首字比开口晚 1241 ms，鼠标早已移走；混合方案每次开麦多等约 2.5 s 入会，前端多 1.41 MB RTM SDK，且按分钟驻留计费。于是坚持单轨 RTC 加 16 kHz 词时间旁路（核验见 [`ai-factchecks.md`](docs/evidence/ai-factchecks.md)）。
-
-真机还踩了两个坑：一是**测试全绿不等于能用**，裸麦峰值仅 -42 dBFS，VAD 静音 0.6 s 就封口，把话切成「这个改」；AI 从导出 JSON 的电平定位到截断（[截图](docs/evidence/AI%E5%AF%B9%E8%AF%9D%E6%88%AA%E5%9B%BE/vad-cutoff-debug.png)），核实后开增益、放宽门限修复。二是主机噪声让自动听写反复误触发，能量 VAD 改了 6 版越改越乱，最终整体回滚，改用浏览器降噪、「按住空格说」加服务端幻觉拦截。复审也是第 3 轮起开始在补丁上挑刺，于是硬限两轮（[截图](docs/evidence/AI%E5%AF%B9%E8%AF%9D%E6%88%AA%E5%9B%BE/codex%E5%A4%8D%E5%AE%A1%E5%88%A4%E5%86%B3.png)）。
+实测又连踩两个真机坑：一是**测试全绿不等于人能用**，裸麦峰值仅 `-42 dBFS`，VAD `0.6 s` 把话切成了「这个改」（[`vad-cutoff-debug.png`](docs/evidence/AI%E5%AF%B9%E8%AF%9D%E6%88%AA%E5%9B%BE/vad-cutoff-debug.png)），修完收音又连撞免费 Gemini `429`，遂切 Deepgram `nova-3`；二是持续主机噪音（`-35~-45 dBFS`）导致自动听写反复抢麦，顺着能量 VAD 改了 6 轮越修越乱，最后果断回滚（`629ba2c`），改为新增「按住空格说」备选，只挑回 `ANS` 与服务端越界幻觉拦截（`ac6da7a→044a2b8`），底噪降至 `-65~-80 dBFS`。另外 Codex 复审第 3 轮起容易钻牛角尖，由 Carbon 裁决硬限两轮（[`codex复审判决.png`](docs/evidence/AI%E5%AF%B9%E8%AF%9D%E6%88%AA%E5%9B%BE/codex%E5%A4%8D%E5%AE%A1%E5%88%A4%E5%86%B3.png)）。
 
 ---
 
 ## 3. 怎样验证？
 
-**工程底线**：32 次独立 AI 复审查出 126 个问题（见 [`codex-review-findings.md`](docs/evidence/codex-review-findings.md)）；`pnpm check:point-speak` 跑类型、单测、凭据扫描与 E2E（[`verification-summary.md`](docs/evidence/verification-summary.md)）。
+**发散与底线**：除 32 轮复审抓出 126 条缺陷（[`codex-review-findings.md`](docs/evidence/codex-review-findings.md)）外，我还只给 Astra 6.2 源码令其挑 100 个缺点（夸张提示词能激发潜能），经 Carbon 筛出 5 套方案并行对比排雷；工程底线由 `pnpm check:point-speak`、[`browser-audio-check.md`](docs/evidence/browser-audio-check.md)（`9.8–11.2 ms`）与 [`verification-summary.md`](docs/evidence/verification-summary.md) 锁住。
 
-**真人实测**：每轮开口前先写预期，共 **12 轮**（按住空格 6 轮、自动听写 6 轮，见 [`live-trials-report.md`](docs/evidence/live-trials-report.md)、[`trials.csv`](docs/evidence/trials.csv)）。按住空格五场景：A→B 双改色命中且 C 不动；A→留白移动命中；D→E 快说「这个红这个蓝」，隔 640 ms 仍各中各的；离开 B 301 ms 后开口，回看命中 B；扫过 B→A→C 弹出澄清。补录的三卡片快扫 `ptt-sc05-3cards-turn-1` 触发完整三元素澄清 [E, D, F]。
-
-**如实保留的失手**：`auto-sc03-turn-5` 两个「这个」隔 800 ms，略超半秒目标；`auto-sc04-attempt1-turn-23` 开口 285 ms 后才离开 A，成了边指边说，没测到回看，已另补两轮。误差分两笔账：按住空格时模型起音偏早 110–160 ms，人手比开口早 155–1764 ms。
+**真人五场景**：每轮开口前先写目标，共留 **12 轮**（最新按住空格 PTT 6 轮 + 自动 VAD 6 轮，含 `800 ms` SC-03 与离手过晚预演 `turn-23`）。最新 PTT 五场景实测：**SC-01** A→B「把这个改成红色把这个改成蓝色」→ A 红 B 蓝（C 未动）；**SC-02** A→留白「把这个挪到这里」→ A 移至 `(517, 287)`（抖动 `≤ 2 px`）；**SC-03** D→E 快说「这个红这个蓝」（两词隔 `640 ms`）→ D 红 E 蓝；**SC-04** B→留白 `301 ms`「这个改成红色」→ 回看命中 B；**SC-05** 扫 B→A→C「这个改成蓝色」→ 触发澄清 `[A, B]`，补录扫 D→E→F（[`ptt-sc05-3cards-turn-1`](docs/evidence/live-traces/PTT-SC-05-3cards-turn-1.json)）→ 触发三元素澄清 `[E, D, F]` 防误改。实测对齐误差拆两账：模型起音偏早 `110–160 ms`，人手提前 `155–1764 ms`（完整 12 轮逐项数据、耗时、底噪与轨迹链接见 [`live-trials-report.md`](docs/evidence/live-trials-report.md) 与 [`trials.csv`](docs/evidence/trials.csv)）。
 
 ---
 
 ## 4. 怎样比较？
 
-**判断依据**：编辑时改错一次比停下来问一次更伤体验，因此按**零静默误改 > 容忍先指后说 > 冲突免重录 > 抗噪与低延迟**取舍（见 [`comparisons.md`](docs/evidence/comparisons.md)）。
+**判断依据**：编辑类交互错改一次比停下来问一次更伤体验，因此按 **零静默误改 > 容忍先指后说 > 冲突零重录恢复 > 抗噪与低延迟** 做三组核心对比（完整对照表、源码规则与逐例毫秒级拆解见 [`comparisons.md`](docs/evidence/comparisons.md)）：
 
-- **指代对齐**（`instant` 只看开口瞬间 vs `bounded-lookback` 有界回看加澄清）：[`replay.mjs`](scripts/point-speak/replay.mjs) 对 11 轮主测同条件回放（[`comparison.csv`](docs/evidence/comparison.csv)）。头号样本 `ptt-sc05-3cards-turn-1`：匀速扫过 D→E→F 时，`instant` 把中间卡片 E **静默改红**，`bounded-lookback` 因三卡停留相当而请用户确认。`instant` 另有 4 轮先指后说或缝隙扫过直接未命中；`bounded-lookback` 8 轮命中、3 轮澄清，**11/11 零静默误改、零失手**。
-- **语音架构**（Managed Mode vs 单轨 RTC 加预录词时间）：前者免密钥、能播报，但无用户词时间、首字滞后超 1 s，还多入会等待与计费；Deepgram 旁路转写中位 269 ms。
-- **噪声治理**（继续修 VAD vs 交互兜底）：同一噪声下 6 版 VAD 补丁仍误触发、误截轻声；改用降噪加按住空格后，6 轮全部按预期完成。
+- **指代对齐**（`instant` vs `bounded-lookback`）：用 [`replay.mjs`](scripts/point-speak/replay.mjs) 把 11 轮真人样本（6 PTT + 5 自动 VAD）同条件离线回放（[`comparison.csv`](docs/evidence/comparison.csv)）。手停稳时（SC-01～03）两者一致；但在匀速扫 D→E→F（`ptt-sc05-3cards-turn-1`）上 `instant` 静默改红 E，另 2 轮 SC-04（离元素 `301 / 442 ms`）与 2 轮缝隙 SC-05 上 `instant` 4 轮全未命中，`bounded-lookback` 准确召回 2 轮 SC-04 并让 3 轮 SC-05 进澄清条点选确认（零重转写），达成 **11/11 零误改、零失手**。
+- **语音架构**（Agora v2.14 [Managed Mode](https://docs.agora.io/en/ai/build/managed-mode) vs 单轨 RTC + 预录词时间）：本地隔离实测（[`managed-mode-live-bench.json`](docs/evidence/managed-mode-live-bench.json)）证实其虽免第三方 Key 且可 `/speak` 播报，但用户字幕无词时间（`wordsCount=0`），`640 ms` 快说下 Deepgram 两词粘连同包、`ares` 首字滞后 `1241 ms` 越过移手点，且建连慢 `~2.5 s`、驻留扣费；遂坚持单轨 RTC + Deepgram `nova-3` 词时间旁路（中位 `269 ms`）。
+- **主机噪声治理**（单点修 VAD vs 整体交互兜底）：同台主机 `-35 ~ -45 dBFS` 噪声下，连续 6 轮前端能量 VAD 补丁仍反复抢麦并误截轻声，遂整组回滚（`629ba2c`）；改为开 `ANS` +「按住空格说」备选 + 服务端越界幻觉拦截（`ac6da7a→044a2b8`），底噪压至 `-64.6 ~ -80.4 dBFS`，实现 **6/6 稳定通过、零抢麦**。
