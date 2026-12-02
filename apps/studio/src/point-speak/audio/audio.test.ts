@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PcmRingBuffer } from './ring-buffer.ts';
-import { resampleTo16k } from './resample-16k.ts';
+import { resampleDirect, resampleTo16k } from './resample-16k.ts';
 import { decodeWavPcm16, encodeWavPcm16 } from './wav.ts';
 import { ClockMapper, fitClockMap, frameToPageTimeMs } from './clock-map.ts';
 import { DEFAULT_VAD_CONFIG, EnergyVad, type VadEvent } from './vad.ts';
@@ -81,6 +81,37 @@ describe('resampleTo16k', () => {
       expect(Math.abs(peak - 1600)).toBeLessThanOrEqual(1);
       expect(delayCorrectionMs).toBe(0);
     }
+  });
+
+  it('precomputed polyphase taps match the direct formula point by point (48 kHz and 44.1 kHz)', () => {
+    for (const rate of [48000, 44100]) {
+      // Two tones plus a deterministic pseudo-noise exercise every phase and both clip edges.
+      const input = Float32Array.from({ length: Math.round(rate * 0.75) }, (_, i) =>
+        0.4 * Math.sin((2 * Math.PI * 440 * i) / rate) + 0.3 * Math.sin((2 * Math.PI * 5300 * i) / rate) + 0.2 * (((i * 7919) % 101) / 50 - 1));
+      const fast = resampleTo16k(input, rate);
+      const reference = resampleDirect(input, rate);
+      expect(fast.samples.length).toBe(reference.length);
+      let maxError = 0;
+      for (let i = 0; i < reference.length; i++) maxError = Math.max(maxError, Math.abs(fast.samples[i] - reference[i]));
+      expect(maxError).toBeLessThan(1e-6);
+      expect(fast.delayCorrectionMs).toBe(0);
+      expect(fast.method).toBe(`windowed-sinc(blackman, 16 zero-crossings, cutoff 7200 Hz) ${rate}→16000`);
+    }
+    // A rate without a short phase period (16001 Hz → 16000 phases) falls back to the direct formula unchanged.
+    const odd = tone(16001, 0.2, 700);
+    expect(Array.from(resampleTo16k(odd, 16001).samples)).toEqual(Array.from(resampleDirect(odd, 16001)));
+  });
+
+  it('resamples 5 s of 48 kHz audio in under 50 ms', () => {
+    const input = tone(48000, 5, 1000);
+    resampleTo16k(input.subarray(0, 4800), 48000); // build the cached taps and warm the JIT
+    let best = Infinity;
+    for (let run = 0; run < 3; run++) {
+      const started = performance.now();
+      resampleTo16k(input, 48000);
+      best = Math.min(best, performance.now() - started);
+    }
+    expect(best).toBeLessThan(50);
   });
 });
 
