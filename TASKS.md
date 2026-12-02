@@ -50,8 +50,8 @@
   - 生产构建 Playwright E2E（覆盖多实例改色隔离、元素内 `point` 采集、移动与可视化落点标记、高亮澄清无重转写提交、整轮撤销、迟到/重复幂等、双访客会话隔离）。
 - **门禁**：`pnpm check:point-speak` 全绿；构建产物与测试归档敏感凭据扫描命中为 0。
 
-### [ ] T06 Vercel 部署、真人五场景实测与 ≤1500 字 `recipe.md` 交付
-- **文件**：`docs/point-speak/recipe.md`、`docs/evidence/{experiment-config.json,trials.csv,comparison.csv,verification-summary.md,manual-test-script.md}`。
+### [x] T06 Vercel 部署、真人五场景实测与 ≤1500 字 `recipe.md` 交付
+- **文件**：`recipe.md`、`docs/evidence/{experiment-config.json,trials.csv,comparison.csv,verification-summary.md,manual-test-script.md}`。
 - **产出**：
   - 部署 Vercel 公开免登录环境并实测双会话隔离与麦克风连麦；
   - 作者按测试脚本完成 SC-01～SC-05 真人采集与独立人工词起始标注，运行同条件回放产出 `trials.csv` 与 `comparison.csv`（严格分列 `wordOnsetErrorMs` 与 `gestureSpeechGapMs`）；
