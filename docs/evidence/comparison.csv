@@ -1,1 +1,11 @@
 caseId,mode,sourceMode,configVersion,transcript,intentBeforeTest,instantStatus,instantSummary,boundedStatus,boundedSummary,differs
+"ptt-sc01-turn-1","replay","live","v1","把这个改成红色把这个改成蓝色","A(btn-buy)->red; B(btn-save)->blue; C(btn-gift) untouched (PTT)","ready","btn-buy:#d64541; btn-save:#2f6fd6","ready","btn-buy:#d64541; btn-save:#2f6fd6","false"
+"ptt-sc02-turn-6","replay","live","v1","把这个挪到这里","A(btn-buy) move to blank point (517,287) (PTT)","ready","btn-buy->(517,287)","ready","btn-buy->(517,287)","false"
+"ptt-sc03-turn-8","replay","live","v1","这个红这个蓝","D(card-01)->red; E(card-02)->blue fast speech ~0.5s (PTT)","ready","card-01:#d64541; card-02:#2f6fd6","ready","card-01:#d64541; card-02:#2f6fd6","false"
+"ptt-sc04-turn-12","replay","live","v1","这个改成红色。","leave B(btn-save) to blank then turn B red (PTT)","unresolved","unresolved(unresolved)","ready","btn-save:#d64541","true"
+"ptt-sc05-turn-15","replay","live","v1","这个改成蓝色。","sweep B->A->C with one mention; trigger clarify without wrong edit (PTT)","unresolved","unresolved(unresolved)","clarify","clarify(ambiguous)","true"
+"auto-sc01-turn-4","replay","live","v1","把这个改成红色,这个改成蓝色。","A(btn-buy)->red; B(btn-save)->blue; C(btn-gift) untouched","ready","btn-buy:#d64541; btn-save:#2f6fd6","ready","btn-buy:#d64541; btn-save:#2f6fd6","false"
+"auto-sc02-turn-6","replay","live","v1","把这个挪到这里","A(btn-buy) move to blank point","ready","btn-buy->(490,324)","ready","btn-buy->(490,324)","false"
+"auto-sc03-turn-5","replay","live","v1","这个红这个蓝","A(btn-buy)->red; B(btn-save)->blue (fast speech)","ready","btn-buy:#d64541; btn-save:#2f6fd6","ready","btn-buy:#d64541; btn-save:#2f6fd6","false"
+"auto-sc04-turn-26","replay","live","v1","这个改成红色。","leave A(btn-buy) to blank then turn A red","unresolved","unresolved(unresolved)","ready","btn-buy:#d64541","true"
+"auto-sc05-turn-7","replay","live","v1","这个改成红色。","sweep A->B->C with one mention; avoid silent wrong edit","unresolved","unresolved(unresolved)","clarify","clarify(ambiguous)","true"

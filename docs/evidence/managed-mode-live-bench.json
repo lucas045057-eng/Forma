@@ -1,0 +1,575 @@
+{
+  "exportedAt": "2026-12-02T08:23:56.708Z",
+  "baseCommit": "044a2b8c",
+  "note": "Isolated local experiment on Agora ConvoAI v2.14 Managed Mode; zero third-party ASR/TTS/LLM keys used for ConvoAI.",
+  "controlPlaneProbe": {
+    "probedAt": "2026-12-02T07:04:43.038Z",
+    "results": [
+      {
+        "name": "1_explicit_managed_deepgram_nova3_minimax28_vad",
+        "joinStatus": 200,
+        "joinMs": 1709,
+        "queryStatus": 200,
+        "queryState": "RUNNING",
+        "speakStatus": 200,
+        "speakMs": 267,
+        "leaveStatus": 200,
+        "leaveMs": 645
+      },
+      {
+        "name": "2_preset_deepgram_nova3_minimax28_manual_eos",
+        "joinStatus": 200,
+        "joinMs": 1367,
+        "queryStatus": 200,
+        "queryState": "RUNNING",
+        "speakStatus": 200,
+        "speakMs": 374,
+        "leaveStatus": 200,
+        "leaveMs": 186
+      },
+      {
+        "name": "3_ares_zhCN_managed_minimax26_vad",
+        "joinStatus": 200,
+        "joinMs": 1304,
+        "queryStatus": 200,
+        "queryState": "RUNNING",
+        "speakStatus": 200,
+        "speakMs": 293,
+        "leaveStatus": 200,
+        "leaveMs": 374
+      }
+    ]
+  },
+  "chromiumLiveTrials": [
+    {
+      "name": "1_sc01_deepgram_vad_hybrid",
+      "managedConfig": {
+        "asrVendor": "deepgram",
+        "eosMode": "vad",
+        "ttsModel": "speech-2.8-turbo",
+        "voiceId": "female-shaonv"
+      },
+      "authMode": "token-auth (AGORA_APP_ID + AGORA_APP_CERTIFICATE only; zero third-party ASR/TTS/LLM keys)",
+      "joinMs": 1460,
+      "connectedAfterClickMs": 2267,
+      "agentJoinedAfterClickMs": 2517,
+      "wavAnchor": {
+        "speechStartsAtWavMs": 3000,
+        "pttDownWavEstMs": 2207,
+        "switchActualWavEstMs": 5061,
+        "pttUpWavEstMs": 8408
+      },
+      "rtmPackets": [
+        {
+          "relWavMs": 6262,
+          "object": "user.transcription",
+          "turnId": 1,
+          "final": false,
+          "hasWords": false,
+          "wordsCount": 0,
+          "startMs": 3440,
+          "text": "把这个改成红色"
+        },
+        {
+          "relWavMs": 6342,
+          "object": "user.transcription",
+          "turnId": 1,
+          "final": false,
+          "hasWords": false,
+          "wordsCount": 0,
+          "startMs": 3440,
+          "text": "把这个改成红色。"
+        },
+        {
+          "relWavMs": 7313,
+          "object": "user.transcription",
+          "turnId": 1,
+          "final": false,
+          "hasWords": false,
+          "wordsCount": 0,
+          "startMs": 3440,
+          "text": "把这个改成红色。。"
+        },
+        {
+          "relWavMs": 7606,
+          "object": "user.transcription",
+          "turnId": 1,
+          "final": false,
+          "hasWords": false,
+          "wordsCount": 0,
+          "startMs": 3440,
+          "text": "把这个改成红色。把这个改成蓝色。"
+        },
+        {
+          "relWavMs": 7855,
+          "object": "user.transcription",
+          "turnId": 1,
+          "final": true,
+          "hasWords": false,
+          "wordsCount": 0,
+          "startMs": 3440,
+          "text": "把这个改成红色。把这个改成蓝色。"
+        },
+        {
+          "relWavMs": 9872,
+          "object": "assistant.transcription",
+          "turnId": 1,
+          "final": false,
+          "hasWords": false,
+          "wordsCount": 0,
+          "startMs": 1796195980525,
+          "text": "。"
+        },
+        {
+          "relWavMs": 9873,
+          "object": "assistant.transcription",
+          "turnId": 1,
+          "final": true,
+          "hasWords": false,
+          "wordsCount": 0,
+          "startMs": 1796195980556,
+          "text": "。"
+        },
+        {
+          "relWavMs": 14406,
+          "object": "assistant.transcription",
+          "turnId": 2,
+          "final": false,
+          "hasWords": true,
+          "wordsCount": 10,
+          "startMs": 1796195985420,
+          "text": "已修改：A 背景 → 红色；"
+        },
+        {
+          "relWavMs": 14827,
+          "object": "assistant.transcription",
+          "turnId": 2,
+          "final": true,
+          "hasWords": true,
+          "wordsCount": 15,
+          "startMs": 1796195985420,
+          "text": "已修改：A 背景 → 红色；B 背景 → 蓝色"
+        }
+      ],
+      "sidecarAlignment": {
+        "transcript": "「把这个改成红色，把这个改成蓝色。」",
+        "receipt": "已修改：A 背景 → 红色；B 背景 → 蓝色",
+        "receiptAtMs": 15342,
+        "elementsBg": {
+          "btn-buy": "rgb(214, 69, 65)",
+          "btn-save": "rgb(47, 111, 214)",
+          "btn-gift": "rgb(117, 96, 68)"
+        }
+      },
+      "ttsSpeak": {
+        "lastSpeakText": "已修改：A 背景 → 红色；B 背景 → 蓝色",
+        "lastSpeakApiMs": 495,
+        "speakToAudioMs": 1140,
+        "samplesBeforeSpeak": 0,
+        "audibleSamplesAfterSpeak": 61,
+        "peakDbfs": -17.1
+      },
+      "pageErrors": 0,
+      "consoleErrors": 0
+    },
+    {
+      "name": "2_sc03_deepgram_manual_fast640ms",
+      "managedConfig": {
+        "asrVendor": "deepgram",
+        "eosMode": "manual",
+        "ttsModel": "speech-2.8-turbo",
+        "voiceId": "female-shaonv"
+      },
+      "authMode": "token-auth (AGORA_APP_ID + AGORA_APP_CERTIFICATE only; zero third-party ASR/TTS/LLM keys)",
+      "joinMs": 1273,
+      "connectedAfterClickMs": 2263,
+      "agentJoinedAfterClickMs": 2431,
+      "wavAnchor": {
+        "speechStartsAtWavMs": 3000,
+        "pttDownWavEstMs": 2211,
+        "switchActualWavEstMs": 4411,
+        "pttUpWavEstMs": 6127
+      },
+      "rtmPackets": [
+        {
+          "relWavMs": 4970,
+          "object": "user.transcription",
+          "turnId": 1,
+          "final": false,
+          "hasWords": false,
+          "wordsCount": 0,
+          "startMs": 0,
+          "text": "中"
+        },
+        {
+          "relWavMs": 5975,
+          "object": "user.transcription",
+          "turnId": 1,
+          "final": false,
+          "hasWords": false,
+          "wordsCount": 0,
+          "startMs": 0,
+          "text": "圣母圣科"
+        },
+        {
+          "relWavMs": 6025,
+          "object": "user.transcription",
+          "turnId": 1,
+          "final": false,
+          "hasWords": false,
+          "wordsCount": 0,
+          "startMs": 0,
+          "text": "圣母圣科这个红这个蓝"
+        },
+        {
+          "relWavMs": 6088,
+          "object": "user.transcription",
+          "turnId": 1,
+          "final": false,
+          "hasWords": false,
+          "wordsCount": 0,
+          "startMs": 0,
+          "text": "圣母圣科这个红这个蓝"
+        },
+        {
+          "relWavMs": 7012,
+          "object": "user.transcription",
+          "turnId": 1,
+          "final": false,
+          "hasWords": false,
+          "wordsCount": 0,
+          "startMs": 0,
+          "text": "圣母圣科这个红这个蓝"
+        },
+        {
+          "relWavMs": 8064,
+          "object": "user.transcription",
+          "turnId": 1,
+          "final": false,
+          "hasWords": false,
+          "wordsCount": 0,
+          "startMs": 0,
+          "text": "圣母圣科这个红这个蓝"
+        },
+        {
+          "relWavMs": 9054,
+          "object": "user.transcription",
+          "turnId": 1,
+          "final": false,
+          "hasWords": false,
+          "wordsCount": 0,
+          "startMs": 0,
+          "text": "圣母圣科这个红这个蓝"
+        },
+        {
+          "relWavMs": 10018,
+          "object": "user.transcription",
+          "turnId": 1,
+          "final": false,
+          "hasWords": false,
+          "wordsCount": 0,
+          "startMs": 0,
+          "text": "圣母圣科这个红这个蓝"
+        },
+        {
+          "relWavMs": 11028,
+          "object": "user.transcription",
+          "turnId": 1,
+          "final": false,
+          "hasWords": false,
+          "wordsCount": 0,
+          "startMs": 0,
+          "text": "圣母圣科这个红这个蓝"
+        },
+        {
+          "relWavMs": 11093,
+          "object": "user.transcription",
+          "turnId": 1,
+          "final": false,
+          "hasWords": false,
+          "wordsCount": 0,
+          "startMs": 0,
+          "text": "圣母圣科这个红这个蓝"
+        },
+        {
+          "relWavMs": 12065,
+          "object": "user.transcription",
+          "turnId": 1,
+          "final": false,
+          "hasWords": false,
+          "wordsCount": 0,
+          "startMs": 0,
+          "text": "圣母圣科这个红这个蓝"
+        },
+        {
+          "relWavMs": 12435,
+          "object": "assistant.transcription",
+          "turnId": 2,
+          "final": false,
+          "hasWords": true,
+          "wordsCount": 10,
+          "startMs": 1796196007322,
+          "text": "已修改：D 背景 → 红色；"
+        },
+        {
+          "relWavMs": 12940,
+          "object": "assistant.transcription",
+          "turnId": 2,
+          "final": true,
+          "hasWords": true,
+          "wordsCount": 15,
+          "startMs": 1796196007322,
+          "text": "已修改：D 背景 → 红色；E 背景 → 蓝色"
+        },
+        {
+          "relWavMs": 13106,
+          "object": "user.transcription",
+          "turnId": 1,
+          "final": false,
+          "hasWords": false,
+          "wordsCount": 0,
+          "startMs": 0,
+          "text": "圣母圣科这个红这个蓝"
+        },
+        {
+          "relWavMs": 14067,
+          "object": "user.transcription",
+          "turnId": 1,
+          "final": false,
+          "hasWords": false,
+          "wordsCount": 0,
+          "startMs": 0,
+          "text": "圣母圣科这个红这个蓝"
+        },
+        {
+          "relWavMs": 14133,
+          "object": "user.transcription",
+          "turnId": 1,
+          "final": false,
+          "hasWords": false,
+          "wordsCount": 0,
+          "startMs": 0,
+          "text": "圣母圣科这个红这个蓝"
+        },
+        {
+          "relWavMs": 14134,
+          "object": "user.transcription",
+          "turnId": 1,
+          "final": false,
+          "hasWords": false,
+          "wordsCount": 0,
+          "startMs": 0,
+          "text": "圣母圣科这个红这个蓝"
+        },
+        {
+          "relWavMs": 15076,
+          "object": "user.transcription",
+          "turnId": 1,
+          "final": false,
+          "hasWords": false,
+          "wordsCount": 0,
+          "startMs": 0,
+          "text": "圣母圣科这个红这个蓝"
+        },
+        {
+          "relWavMs": 16075,
+          "object": "user.transcription",
+          "turnId": 1,
+          "final": false,
+          "hasWords": false,
+          "wordsCount": 0,
+          "startMs": 0,
+          "text": "圣母圣科这个红这个蓝"
+        }
+      ],
+      "sidecarAlignment": {
+        "transcript": "「这个红，这个蓝。」",
+        "receipt": "已修改：D 背景 → 红色；E 背景 → 蓝色",
+        "receiptAtMs": 12538,
+        "elementsBg": {
+          "card-01": "rgb(214, 69, 65)",
+          "card-02": "rgb(47, 111, 214)",
+          "btn-gift": "rgb(117, 96, 68)"
+        }
+      },
+      "ttsSpeak": {
+        "lastSpeakText": "已修改：D 背景 → 红色；E 背景 → 蓝色",
+        "lastSpeakApiMs": 441,
+        "speakToAudioMs": 1296,
+        "samplesBeforeSpeak": 0,
+        "audibleSamplesAfterSpeak": 63,
+        "peakDbfs": -15.6
+      },
+      "pageErrors": 0,
+      "consoleErrors": 0
+    },
+    {
+      "name": "3_sc03_ares_vad_fast640ms",
+      "managedConfig": {
+        "asrVendor": "ares",
+        "eosMode": "vad",
+        "ttsModel": "speech-2.8-turbo",
+        "voiceId": "female-shaonv"
+      },
+      "authMode": "token-auth (AGORA_APP_ID + AGORA_APP_CERTIFICATE only; zero third-party ASR/TTS/LLM keys)",
+      "joinMs": 1559,
+      "connectedAfterClickMs": 2342,
+      "agentJoinedAfterClickMs": 2476,
+      "wavAnchor": {
+        "speechStartsAtWavMs": 3000,
+        "pttDownWavEstMs": 2231,
+        "switchActualWavEstMs": 4398,
+        "pttUpWavEstMs": 6114
+      },
+      "rtmPackets": [
+        {
+          "relWavMs": 5281,
+          "object": "user.transcription",
+          "turnId": 1,
+          "final": false,
+          "hasWords": false,
+          "wordsCount": 0,
+          "startMs": 5400,
+          "text": "这"
+        },
+        {
+          "relWavMs": 5402,
+          "object": "user.transcription",
+          "turnId": 1,
+          "final": false,
+          "hasWords": false,
+          "wordsCount": 0,
+          "startMs": 5400,
+          "text": "这个"
+        },
+        {
+          "relWavMs": 5729,
+          "object": "user.transcription",
+          "turnId": 1,
+          "final": false,
+          "hasWords": false,
+          "wordsCount": 0,
+          "startMs": 5400,
+          "text": "这个红"
+        },
+        {
+          "relWavMs": 5844,
+          "object": "user.transcription",
+          "turnId": 1,
+          "final": false,
+          "hasWords": false,
+          "wordsCount": 0,
+          "startMs": 5400,
+          "text": "这个红，"
+        },
+        {
+          "relWavMs": 6002,
+          "object": "user.transcription",
+          "turnId": 1,
+          "final": false,
+          "hasWords": false,
+          "wordsCount": 0,
+          "startMs": 5400,
+          "text": "这个红，这个"
+        },
+        {
+          "relWavMs": 6205,
+          "object": "user.transcription",
+          "turnId": 1,
+          "final": false,
+          "hasWords": false,
+          "wordsCount": 0,
+          "startMs": 5400,
+          "text": "这个红，这个蓝"
+        },
+        {
+          "relWavMs": 6631,
+          "object": "user.transcription",
+          "turnId": 1,
+          "final": false,
+          "hasWords": false,
+          "wordsCount": 0,
+          "startMs": 5400,
+          "text": "这个红，这个蓝。"
+        },
+        {
+          "relWavMs": 6632,
+          "object": "user.transcription",
+          "turnId": 1,
+          "final": true,
+          "hasWords": false,
+          "wordsCount": 0,
+          "startMs": 5400,
+          "text": "这个红，这个蓝。"
+        },
+        {
+          "relWavMs": 7069,
+          "object": "assistant.transcription",
+          "turnId": 1,
+          "final": false,
+          "hasWords": false,
+          "wordsCount": 0,
+          "startMs": 1796196025389,
+          "text": "。"
+        },
+        {
+          "relWavMs": 7828,
+          "object": "assistant.transcription",
+          "turnId": 1,
+          "final": true,
+          "hasWords": false,
+          "wordsCount": 0,
+          "startMs": 1796196025414,
+          "text": "。"
+        },
+        {
+          "relWavMs": 12830,
+          "object": "assistant.transcription",
+          "turnId": 2,
+          "final": false,
+          "hasWords": true,
+          "wordsCount": 10,
+          "startMs": 1796196029138,
+          "text": "已修改：D 背景 → 红色；"
+        },
+        {
+          "relWavMs": 13373,
+          "object": "assistant.transcription",
+          "turnId": 2,
+          "final": true,
+          "hasWords": true,
+          "wordsCount": 15,
+          "startMs": 1796196029138,
+          "text": "已修改：D 背景 → 红色；E 背景 → 蓝色"
+        }
+      ],
+      "sidecarAlignment": {
+        "transcript": "「这个红，这个蓝。」",
+        "receipt": "已修改：D 背景 → 红色；E 背景 → 蓝色",
+        "receiptAtMs": 12453,
+        "elementsBg": {
+          "card-01": "rgb(214, 69, 65)",
+          "card-02": "rgb(47, 111, 214)",
+          "btn-gift": "rgb(117, 96, 68)"
+        }
+      },
+      "ttsSpeak": {
+        "lastSpeakText": "已修改：D 背景 → 红色；E 背景 → 蓝色",
+        "lastSpeakApiMs": 369,
+        "speakToAudioMs": 1294,
+        "samplesBeforeSpeak": 0,
+        "audibleSamplesAfterSpeak": 63,
+        "peakDbfs": -17.4
+      },
+      "pageErrors": 0,
+      "consoleErrors": 0
+    }
+  ],
+  "postCleanup": {
+    "note": "post-clean left remaining agent from trial 3 race, then verified GET /agents?state=2 returned empty list.",
+    "remainingAgents": {
+      "httpStatus": 200,
+      "list": []
+    }
+  }
+}

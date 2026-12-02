@@ -1,0 +1,4762 @@
+{
+  "schema": "point-speak-trace/v1",
+  "caseId": "auto-sc02-turn-6",
+  "intentBeforeTest": "A(btn-buy) move to blank point",
+  "exportedAt": "2026-12-01T14:05:18.402Z",
+  "mode": "live",
+  "configVersion": "v1",
+  "codeVersion": null,
+  "turnId": "turn-6",
+  "sealReason": "vad",
+  "scene": {
+    "version": 4,
+    "width": 960,
+    "height": 600,
+    "elements": [
+      {
+        "id": "btn-buy",
+        "label": "A",
+        "kind": "button",
+        "x": 48,
+        "y": 344,
+        "width": 128,
+        "height": 44,
+        "background": "#d64541"
+      },
+      {
+        "id": "btn-save",
+        "label": "B",
+        "kind": "button",
+        "x": 192,
+        "y": 344,
+        "width": 128,
+        "height": 44,
+        "background": "#2f6fd6"
+      },
+      {
+        "id": "btn-gift",
+        "label": "C",
+        "kind": "button",
+        "x": 744,
+        "y": 500,
+        "width": 168,
+        "height": 44,
+        "background": "#756044"
+      },
+      {
+        "id": "card-01",
+        "label": "D",
+        "kind": "card",
+        "x": 48,
+        "y": 468,
+        "width": 200,
+        "height": 116,
+        "background": "#f7f1e6"
+      },
+      {
+        "id": "card-02",
+        "label": "E",
+        "kind": "card",
+        "x": 272,
+        "y": 468,
+        "width": 200,
+        "height": 116,
+        "background": "#f7f1e6"
+      },
+      {
+        "id": "card-03",
+        "label": "F",
+        "kind": "card",
+        "x": 496,
+        "y": 468,
+        "width": 200,
+        "height": 116,
+        "background": "#f7f1e6"
+      }
+    ]
+  },
+  "audio": {
+    "clipId": "turn-6-r0",
+    "sourceSampleRate": 44100,
+    "sourceStartFrame": 1334608,
+    "sourceFrameCount": 97020,
+    "encodedSampleRate": 16000,
+    "encodedSampleCount": 35200,
+    "channels": 1,
+    "clock": {
+      "epochId": "epoch-mx4rqjzn-nva83i-1",
+      "slopeMsPerFrame": 0.022656572102134866,
+      "offsetMs": 153109.5171998217,
+      "mappingUncertaintyMs": 9.731991667010085,
+      "captureOffsetMs": null,
+      "captureUncertaintyMs": null,
+      "method": "least-squares(currentTime↔performance.now midpoint), quantum 2.90 ms",
+      "status": "estimated"
+    },
+    "resamplingMethod": "windowed-sinc(blackman, 16 zero-crossings, cutoff 7200 Hz) 44100→16000",
+    "resamplingDelayCorrectionMs": 0,
+    "format": "wav-pcm16"
+  },
+  "turnWindowMs": {
+    "from": 179347.15957990772,
+    "to": 185545.30020525685
+  },
+  "alignment": {
+    "plan": {
+      "planId": "turn-6:r0",
+      "turnId": "turn-6",
+      "revision": 0,
+      "expectedSceneVersion": 4,
+      "status": "ready",
+      "intent": {
+        "operations": [
+          {
+            "kind": "move_to",
+            "targetMentionId": "turn-6:m1",
+            "destinationMentionId": "turn-6:m2"
+          }
+        ],
+        "parserSource": "deterministic-rule"
+      },
+      "bindings": [
+        {
+          "mentionId": "turn-6:m1",
+          "status": "resolved",
+          "target": {
+            "kind": "element",
+            "elementId": "btn-buy"
+          },
+          "alternatives": [],
+          "evidenceSeqs": [
+            1430,
+            1430,
+            1431,
+            1432,
+            1433,
+            1434,
+            1435,
+            1436,
+            1437,
+            1438,
+            1439,
+            1440,
+            1441,
+            1442,
+            1443,
+            1444,
+            1445,
+            1446,
+            1447,
+            1448,
+            1449,
+            1450,
+            1451,
+            1452,
+            1453,
+            1454,
+            1455,
+            1456,
+            1457,
+            1458,
+            1459,
+            1460
+          ],
+          "score": 0.6588305348455396,
+          "margin": 0.6230990128028379,
+          "reason": "pointer on btn-buy at the onset"
+        },
+        {
+          "mentionId": "turn-6:m2",
+          "status": "resolved",
+          "target": {
+            "kind": "location",
+            "point": {
+              "x": 489.5,
+              "y": 324
+            }
+          },
+          "alternatives": [],
+          "evidenceSeqs": [
+            1460,
+            1443,
+            1444,
+            1445,
+            1446,
+            1447,
+            1448,
+            1449,
+            1450,
+            1451,
+            1452,
+            1453,
+            1454,
+            1455,
+            1456,
+            1457,
+            1458,
+            1459,
+            1460
+          ],
+          "reason": "pointer at (490, 324) at the onset; moved ≤ 34 px within ±810 ms"
+        }
+      ],
+      "operations": [
+        {
+          "kind": "move_to",
+          "targetMentionId": "turn-6:m1",
+          "destinationMentionId": "turn-6:m2",
+          "elementId": "btn-buy",
+          "requestedPoint": {
+            "x": 489.5,
+            "y": 324
+          },
+          "center": {
+            "x": 489.5,
+            "y": 324
+          },
+          "clamped": false
+        }
+      ],
+      "issues": []
+    },
+    "rawTranscript": "把这个挪到这里",
+    "normalizedTranscript": "把这个挪到这里",
+    "words": [
+      {
+        "text": "把这个",
+        "charStart": 0,
+        "charEnd": 3,
+        "startOffsetMs": 160,
+        "endOffsetMs": 1120,
+        "source": "provider-offset"
+      },
+      {
+        "text": "挪",
+        "charStart": 3,
+        "charEnd": 4,
+        "startOffsetMs": 1360,
+        "endOffsetMs": 1600,
+        "source": "provider-offset"
+      },
+      {
+        "text": "到这里",
+        "charStart": 4,
+        "charEnd": 7,
+        "startOffsetMs": 1600,
+        "endOffsetMs": 2400,
+        "source": "provider-offset"
+      }
+    ],
+    "mentions": [
+      {
+        "id": "turn-6:m1",
+        "turnId": "turn-6",
+        "revision": 0,
+        "charStart": 1,
+        "charEnd": 3,
+        "role": "ENTITY",
+        "text": "这个",
+        "startTimeMs": 183826.7538981657,
+        "uncertaintyMs": 969.7319916670101
+      },
+      {
+        "id": "turn-6:m2",
+        "turnId": "turn-6",
+        "revision": 0,
+        "charStart": 5,
+        "charEnd": 7,
+        "role": "LOCATION",
+        "text": "这里",
+        "startTimeMs": 185212.24859535546,
+        "uncertaintyMs": 809.7319916670101
+      }
+    ],
+    "audioClock": {
+      "epochId": "epoch-mx4rqjzn-nva83i-1",
+      "slopeMsPerFrame": 0.022656572102134866,
+      "offsetMs": 153109.5171998217,
+      "mappingUncertaintyMs": 9.731991667010085,
+      "captureOffsetMs": null,
+      "captureUncertaintyMs": null,
+      "method": "least-squares(currentTime↔performance.now midpoint), quantum 2.90 ms",
+      "status": "estimated"
+    },
+    "provider": {
+      "routeMode": "local-16k-sidecar",
+      "timingProvider": "deepgram",
+      "timingModel": "nova-3",
+      "intentParser": "deterministic-rule"
+    },
+    "diagnostics": {
+      "timingRequestMs": 103,
+      "intentRequestMs": 0,
+      "configVersion": "v1",
+      "warnings": [
+        "音频时钟存在未标定误差项：capture"
+      ],
+      "redactedProviderEvents": [
+        {
+          "provider": "deepgram",
+          "model": "nova-3",
+          "status": 200,
+          "requestMs": 103,
+          "transientRetries": 0,
+          "wordCount": 3,
+          "transcriptLength": 7
+        }
+      ]
+    }
+  },
+  "receipt": {
+    "planId": "turn-6:r0",
+    "turnId": "turn-6",
+    "revision": 0,
+    "fromVersion": 4,
+    "toVersion": 5,
+    "changes": [
+      {
+        "kind": "move_to",
+        "elementId": "btn-buy",
+        "fromCenter": {
+          "x": 112,
+          "y": 366
+        },
+        "toCenter": {
+          "x": 489.5,
+          "y": 324
+        },
+        "requestedPoint": {
+          "x": 489.5,
+          "y": 324
+        },
+        "clamped": false
+      }
+    ]
+  },
+  "outcome": "applied",
+  "timings": {
+    "resampleMs": 401,
+    "wavBytes": 70444,
+    "responseLatencyMs": 1614,
+    "timingRequestMs": 103,
+    "intentRequestMs": 0
+  },
+  "extra": {
+    "finalPlan": {
+      "planId": "turn-6:r0",
+      "turnId": "turn-6",
+      "revision": 0,
+      "expectedSceneVersion": 4,
+      "status": "ready",
+      "intent": {
+        "operations": [
+          {
+            "kind": "move_to",
+            "targetMentionId": "turn-6:m1",
+            "destinationMentionId": "turn-6:m2"
+          }
+        ],
+        "parserSource": "deterministic-rule"
+      },
+      "bindings": [
+        {
+          "mentionId": "turn-6:m1",
+          "status": "resolved",
+          "target": {
+            "kind": "element",
+            "elementId": "btn-buy"
+          },
+          "alternatives": [],
+          "evidenceSeqs": [
+            1430,
+            1430,
+            1431,
+            1432,
+            1433,
+            1434,
+            1435,
+            1436,
+            1437,
+            1438,
+            1439,
+            1440,
+            1441,
+            1442,
+            1443,
+            1444,
+            1445,
+            1446,
+            1447,
+            1448,
+            1449,
+            1450,
+            1451,
+            1452,
+            1453,
+            1454,
+            1455,
+            1456,
+            1457,
+            1458,
+            1459,
+            1460
+          ],
+          "score": 0.6588305348455396,
+          "margin": 0.6230990128028379,
+          "reason": "pointer on btn-buy at the onset"
+        },
+        {
+          "mentionId": "turn-6:m2",
+          "status": "resolved",
+          "target": {
+            "kind": "location",
+            "point": {
+              "x": 489.5,
+              "y": 324
+            }
+          },
+          "alternatives": [],
+          "evidenceSeqs": [
+            1460,
+            1443,
+            1444,
+            1445,
+            1446,
+            1447,
+            1448,
+            1449,
+            1450,
+            1451,
+            1452,
+            1453,
+            1454,
+            1455,
+            1456,
+            1457,
+            1458,
+            1459,
+            1460
+          ],
+          "reason": "pointer at (490, 324) at the onset; moved ≤ 34 px within ±810 ms"
+        }
+      ],
+      "operations": [
+        {
+          "kind": "move_to",
+          "targetMentionId": "turn-6:m1",
+          "destinationMentionId": "turn-6:m2",
+          "elementId": "btn-buy",
+          "requestedPoint": {
+            "x": 489.5,
+            "y": 324
+          },
+          "center": {
+            "x": 489.5,
+            "y": 324
+          },
+          "clamped": false
+        }
+      ],
+      "issues": []
+    },
+    "terminal": null,
+    "sceneAfter": {
+      "version": 5,
+      "width": 960,
+      "height": 600,
+      "elements": [
+        {
+          "id": "btn-buy",
+          "label": "A",
+          "kind": "button",
+          "x": 425.5,
+          "y": 302,
+          "width": 128,
+          "height": 44,
+          "background": "#d64541"
+        },
+        {
+          "id": "btn-save",
+          "label": "B",
+          "kind": "button",
+          "x": 192,
+          "y": 344,
+          "width": 128,
+          "height": 44,
+          "background": "#2f6fd6"
+        },
+        {
+          "id": "btn-gift",
+          "label": "C",
+          "kind": "button",
+          "x": 744,
+          "y": 500,
+          "width": 168,
+          "height": 44,
+          "background": "#756044"
+        },
+        {
+          "id": "card-01",
+          "label": "D",
+          "kind": "card",
+          "x": 48,
+          "y": 468,
+          "width": 200,
+          "height": 116,
+          "background": "#f7f1e6"
+        },
+        {
+          "id": "card-02",
+          "label": "E",
+          "kind": "card",
+          "x": 272,
+          "y": 468,
+          "width": 200,
+          "height": 116,
+          "background": "#f7f1e6"
+        },
+        {
+          "id": "card-03",
+          "label": "F",
+          "kind": "card",
+          "x": 496,
+          "y": 468,
+          "width": 200,
+          "height": 116,
+          "background": "#f7f1e6"
+        }
+      ]
+    }
+  },
+  "pointer": [
+    {
+      "seq": 1130,
+      "timeMs": 159728.20000004768,
+      "sceneVersion": 2,
+      "kind": "move",
+      "point": {
+        "x": 265.5,
+        "y": 375
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1131,
+      "timeMs": 159841.89999997616,
+      "sceneVersion": 2,
+      "kind": "move",
+      "point": {
+        "x": 266.5,
+        "y": 375
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1132,
+      "timeMs": 159867,
+      "sceneVersion": 2,
+      "kind": "move",
+      "point": {
+        "x": 267.5,
+        "y": 375
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1133,
+      "timeMs": 162242,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 267.5,
+        "y": 375
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1134,
+      "timeMs": 163044.89999997616,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 268.5,
+        "y": 375
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1135,
+      "timeMs": 163055,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 271,
+        "y": 374
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1136,
+      "timeMs": 163068.10000002384,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 279,
+        "y": 374
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1137,
+      "timeMs": 163079,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 297.5,
+        "y": 374
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1138,
+      "timeMs": 163090.60000002384,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 314.5,
+        "y": 374
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1139,
+      "timeMs": 163101.60000002384,
+      "sceneVersion": 3,
+      "kind": "enter",
+      "point": {
+        "x": 330.5,
+        "y": 374
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1140,
+      "timeMs": 163113.20000004768,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 350.5,
+        "y": 372.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1141,
+      "timeMs": 163123.39999997616,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 369.5,
+        "y": 370
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1142,
+      "timeMs": 163134.70000004768,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 386,
+        "y": 369.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1143,
+      "timeMs": 163155.89999997616,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 415.5,
+        "y": 369
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1144,
+      "timeMs": 163403.39999997616,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 415.5,
+        "y": 370.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1145,
+      "timeMs": 163449.60000002384,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 415,
+        "y": 370
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1146,
+      "timeMs": 163476.39999997616,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 415.5,
+        "y": 370
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1147,
+      "timeMs": 163489.20000004768,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 417.5,
+        "y": 368
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1148,
+      "timeMs": 163499.79999995232,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 420.5,
+        "y": 366.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1149,
+      "timeMs": 163511.60000002384,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 423,
+        "y": 364.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1150,
+      "timeMs": 163521.79999995232,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 426.5,
+        "y": 363
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1151,
+      "timeMs": 163533.70000004768,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 431,
+        "y": 361.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1152,
+      "timeMs": 163544.20000004768,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 435,
+        "y": 359.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1153,
+      "timeMs": 163555.60000002384,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 440.5,
+        "y": 358.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1154,
+      "timeMs": 163568.29999995232,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 448.5,
+        "y": 356
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1155,
+      "timeMs": 163579,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 456,
+        "y": 355
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1156,
+      "timeMs": 163589.60000002384,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 463.5,
+        "y": 354.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1157,
+      "timeMs": 163601.10000002384,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 474.5,
+        "y": 354.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1158,
+      "timeMs": 163612.20000004768,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 484.5,
+        "y": 354.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1159,
+      "timeMs": 163623.70000004768,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 495,
+        "y": 355
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1160,
+      "timeMs": 163633.79999995232,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 505,
+        "y": 356
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1161,
+      "timeMs": 163645.89999997616,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 517,
+        "y": 357.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1162,
+      "timeMs": 163656.79999995232,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 528,
+        "y": 359
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1163,
+      "timeMs": 163668,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 540,
+        "y": 359.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1164,
+      "timeMs": 163679.5,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 549.5,
+        "y": 360
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1165,
+      "timeMs": 163689,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 557.5,
+        "y": 361
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1166,
+      "timeMs": 163700.10000002384,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 566.5,
+        "y": 361
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1167,
+      "timeMs": 163712,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 574.5,
+        "y": 361.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1168,
+      "timeMs": 163723.10000002384,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 581.5,
+        "y": 361.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1169,
+      "timeMs": 163733.79999995232,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 587.5,
+        "y": 362.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1170,
+      "timeMs": 163745.70000004768,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 592.5,
+        "y": 362.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1171,
+      "timeMs": 163754.79999995232,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 595.5,
+        "y": 362.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1172,
+      "timeMs": 163764.79999995232,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 598.5,
+        "y": 363
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1173,
+      "timeMs": 163772,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 599.5,
+        "y": 363
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1174,
+      "timeMs": 163779.89999997616,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 600.5,
+        "y": 363
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1175,
+      "timeMs": 163791.10000002384,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 601.5,
+        "y": 363.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1176,
+      "timeMs": 163826.39999997616,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 603,
+        "y": 363.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1177,
+      "timeMs": 163858.89999997616,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 603,
+        "y": 364.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1178,
+      "timeMs": 163874.10000002384,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 603,
+        "y": 367
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1179,
+      "timeMs": 163884.39999997616,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 603,
+        "y": 371
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1180,
+      "timeMs": 163892.20000004768,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 603,
+        "y": 377.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1181,
+      "timeMs": 163903.70000004768,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 603,
+        "y": 388
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1182,
+      "timeMs": 163907.79999995232,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 603,
+        "y": 388
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1183,
+      "timeMs": 163918.70000004768,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 603,
+        "y": 402
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1184,
+      "timeMs": 163929.79999995232,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 603,
+        "y": 421
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1185,
+      "timeMs": 163941,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 603,
+        "y": 444.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1186,
+      "timeMs": 163948.29999995232,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 603,
+        "y": 470
+      },
+      "elementId": "card-03"
+    },
+    {
+      "seq": 1187,
+      "timeMs": 163964.60000002384,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 603,
+        "y": 497
+      },
+      "elementId": "card-03"
+    },
+    {
+      "seq": 1188,
+      "timeMs": 163974.5,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 603,
+        "y": 526.5
+      },
+      "elementId": "card-03"
+    },
+    {
+      "seq": 1189,
+      "timeMs": 163985.5,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 603,
+        "y": 556
+      },
+      "elementId": "card-03"
+    },
+    {
+      "seq": 1190,
+      "timeMs": 164017.39999997616,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": null,
+      "elementId": null
+    },
+    {
+      "seq": 1191,
+      "timeMs": 166730.79999995232,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 613.5,
+        "y": 593.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1192,
+      "timeMs": 166740.20000004768,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 613.5,
+        "y": 569
+      },
+      "elementId": "card-03"
+    },
+    {
+      "seq": 1193,
+      "timeMs": 166752,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 613.5,
+        "y": 550.5
+      },
+      "elementId": "card-03"
+    },
+    {
+      "seq": 1194,
+      "timeMs": 166752.60000002384,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 613.5,
+        "y": 550.5
+      },
+      "elementId": "card-03"
+    },
+    {
+      "seq": 1195,
+      "timeMs": 166760.79999995232,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 613.5,
+        "y": 538
+      },
+      "elementId": "card-03"
+    },
+    {
+      "seq": 1196,
+      "timeMs": 166773.39999997616,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 613.5,
+        "y": 528
+      },
+      "elementId": "card-03"
+    },
+    {
+      "seq": 1197,
+      "timeMs": 166789.39999997616,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 613.5,
+        "y": 517.5
+      },
+      "elementId": "card-03"
+    },
+    {
+      "seq": 1198,
+      "timeMs": 166806.29999995232,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 613.5,
+        "y": 496.5
+      },
+      "elementId": "card-03"
+    },
+    {
+      "seq": 1199,
+      "timeMs": 166833.10000002384,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 613.5,
+        "y": 475.5
+      },
+      "elementId": "card-03"
+    },
+    {
+      "seq": 1200,
+      "timeMs": 166862.10000002384,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 613.5,
+        "y": 449.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1201,
+      "timeMs": 166897.70000004768,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 613.5,
+        "y": 434
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1202,
+      "timeMs": 166909.60000002384,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 613.5,
+        "y": 431.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1203,
+      "timeMs": 166928.79999995232,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 613.5,
+        "y": 429
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1204,
+      "timeMs": 167052.29999995232,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 613.5,
+        "y": 428
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1205,
+      "timeMs": 167065.39999997616,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 613.5,
+        "y": 426
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1206,
+      "timeMs": 167078,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 613.5,
+        "y": 421.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1207,
+      "timeMs": 167084.29999995232,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 613.5,
+        "y": 415.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1208,
+      "timeMs": 167095.89999997616,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 613.5,
+        "y": 407.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1209,
+      "timeMs": 167106.60000002384,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 613.5,
+        "y": 398.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1210,
+      "timeMs": 167114.20000004768,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 613.5,
+        "y": 388
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1211,
+      "timeMs": 167128.89999997616,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 613.5,
+        "y": 377.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1212,
+      "timeMs": 167140.29999995232,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 613.5,
+        "y": 366.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1213,
+      "timeMs": 167151.20000004768,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 613.5,
+        "y": 355.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1214,
+      "timeMs": 167162.79999995232,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 613.5,
+        "y": 344
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1215,
+      "timeMs": 167173.70000004768,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 613.5,
+        "y": 333
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1216,
+      "timeMs": 167184.20000004768,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 613.5,
+        "y": 323
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1217,
+      "timeMs": 167196.20000004768,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 613.5,
+        "y": 313
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1218,
+      "timeMs": 167206.70000004768,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 613.5,
+        "y": 304.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1219,
+      "timeMs": 167217.70000004768,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 613.5,
+        "y": 297.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1220,
+      "timeMs": 167229.79999995232,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 613.5,
+        "y": 291.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1221,
+      "timeMs": 167240.29999995232,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 613.5,
+        "y": 287
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1222,
+      "timeMs": 167251.20000004768,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 613.5,
+        "y": 284
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1223,
+      "timeMs": 167262.29999995232,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 613.5,
+        "y": 282
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1224,
+      "timeMs": 167273.89999997616,
+      "sceneVersion": 3,
+      "kind": "layout",
+      "point": {
+        "x": 613.5,
+        "y": 281
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1225,
+      "timeMs": 167339.70000004768,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 613.5,
+        "y": 280.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1226,
+      "timeMs": 167356.39999997616,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 615,
+        "y": 280
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1227,
+      "timeMs": 167360.10000002384,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 615.5,
+        "y": 279.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1228,
+      "timeMs": 167380.5,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 616,
+        "y": 278.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1229,
+      "timeMs": 167399.5,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 616.5,
+        "y": 278
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1230,
+      "timeMs": 167555.20000004768,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 616.5,
+        "y": 277
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1231,
+      "timeMs": 167575.5,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 617.5,
+        "y": 276.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1232,
+      "timeMs": 167695.10000002384,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 619.5,
+        "y": 276
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1233,
+      "timeMs": 167705,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 620.5,
+        "y": 275.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1234,
+      "timeMs": 167724,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 623.5,
+        "y": 274
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1235,
+      "timeMs": 167729.89999997616,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 624.5,
+        "y": 272.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1236,
+      "timeMs": 167738.29999995232,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 625.5,
+        "y": 272
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1237,
+      "timeMs": 167757.10000002384,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 631.5,
+        "y": 270.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1238,
+      "timeMs": 168112.60000002384,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 627,
+        "y": 270
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1239,
+      "timeMs": 168122.5,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 623,
+        "y": 270
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1240,
+      "timeMs": 168130.70000004768,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 620,
+        "y": 270
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1241,
+      "timeMs": 168145.89999997616,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 613,
+        "y": 270.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1242,
+      "timeMs": 168157,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 604,
+        "y": 271.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1243,
+      "timeMs": 168167.5,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 593,
+        "y": 272.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1244,
+      "timeMs": 168179.60000002384,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 576,
+        "y": 273.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1245,
+      "timeMs": 168190.60000002384,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 556.5,
+        "y": 274.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1246,
+      "timeMs": 168200.79999995232,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 535,
+        "y": 276
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1247,
+      "timeMs": 168212.5,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 504.5,
+        "y": 277.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1248,
+      "timeMs": 168223.5,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 474,
+        "y": 279.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1249,
+      "timeMs": 168234.89999997616,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 442,
+        "y": 281
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1250,
+      "timeMs": 168245.60000002384,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 410,
+        "y": 282.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1251,
+      "timeMs": 168256.60000002384,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 376.5,
+        "y": 283.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1252,
+      "timeMs": 168267.5,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 344.5,
+        "y": 284
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1253,
+      "timeMs": 168279.10000002384,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 313.5,
+        "y": 285.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1254,
+      "timeMs": 168290.5,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 280.5,
+        "y": 288.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1255,
+      "timeMs": 168299.5,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 265.5,
+        "y": 292
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1256,
+      "timeMs": 168311.5,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 246.5,
+        "y": 297.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1257,
+      "timeMs": 168323.60000002384,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 233,
+        "y": 304.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1258,
+      "timeMs": 168333.5,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 226,
+        "y": 309
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1259,
+      "timeMs": 168345.60000002384,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 220.5,
+        "y": 314
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1260,
+      "timeMs": 168356.79999995232,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 217,
+        "y": 319
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1261,
+      "timeMs": 168367.5,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 214,
+        "y": 323
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1262,
+      "timeMs": 168377.60000002384,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 212.5,
+        "y": 327
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1263,
+      "timeMs": 168389.5,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 210.5,
+        "y": 332
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1264,
+      "timeMs": 168401.5,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 209,
+        "y": 339
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1265,
+      "timeMs": 168412.70000004768,
+      "sceneVersion": 3,
+      "kind": "enter",
+      "point": {
+        "x": 206,
+        "y": 346
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1266,
+      "timeMs": 168423.60000002384,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 203,
+        "y": 354
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1267,
+      "timeMs": 168433.70000004768,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 199.5,
+        "y": 360
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1268,
+      "timeMs": 168456.70000004768,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 193,
+        "y": 369
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1269,
+      "timeMs": 168477.70000004768,
+      "sceneVersion": 3,
+      "kind": "enter",
+      "point": {
+        "x": 188.5,
+        "y": 372
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1270,
+      "timeMs": 168497.89999997616,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 183,
+        "y": 373
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1271,
+      "timeMs": 168502,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 182,
+        "y": 373
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1272,
+      "timeMs": 168517.79999995232,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 176,
+        "y": 374
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1273,
+      "timeMs": 168536.39999997616,
+      "sceneVersion": 3,
+      "kind": "enter",
+      "point": {
+        "x": 170,
+        "y": 374.5
+      },
+      "elementId": "btn-buy"
+    },
+    {
+      "seq": 1274,
+      "timeMs": 168555.79999995232,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 163,
+        "y": 375.5
+      },
+      "elementId": "btn-buy"
+    },
+    {
+      "seq": 1275,
+      "timeMs": 168571.39999997616,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 158,
+        "y": 375.5
+      },
+      "elementId": "btn-buy"
+    },
+    {
+      "seq": 1276,
+      "timeMs": 168584.60000002384,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 154,
+        "y": 375.5
+      },
+      "elementId": "btn-buy"
+    },
+    {
+      "seq": 1277,
+      "timeMs": 168600.70000004768,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 150,
+        "y": 374.5
+      },
+      "elementId": "btn-buy"
+    },
+    {
+      "seq": 1278,
+      "timeMs": 168614.29999995232,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 147.5,
+        "y": 373.5
+      },
+      "elementId": "btn-buy"
+    },
+    {
+      "seq": 1279,
+      "timeMs": 168623.79999995232,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 146,
+        "y": 373
+      },
+      "elementId": "btn-buy"
+    },
+    {
+      "seq": 1280,
+      "timeMs": 168634,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 145,
+        "y": 372.5
+      },
+      "elementId": "btn-buy"
+    },
+    {
+      "seq": 1281,
+      "timeMs": 168721.79999995232,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 144,
+        "y": 370.5
+      },
+      "elementId": "btn-buy"
+    },
+    {
+      "seq": 1282,
+      "timeMs": 168739.20000004768,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 143,
+        "y": 369.5
+      },
+      "elementId": "btn-buy"
+    },
+    {
+      "seq": 1283,
+      "timeMs": 168777.79999995232,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 142.5,
+        "y": 368.5
+      },
+      "elementId": "btn-buy"
+    },
+    {
+      "seq": 1284,
+      "timeMs": 169755.39999997616,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 142.5,
+        "y": 368.5
+      },
+      "elementId": "btn-buy"
+    },
+    {
+      "seq": 1285,
+      "timeMs": 169770.39999997616,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 142.5,
+        "y": 368.5
+      },
+      "elementId": "btn-buy"
+    },
+    {
+      "seq": 1286,
+      "timeMs": 170377.10000002384,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 144.5,
+        "y": 366.5
+      },
+      "elementId": "btn-buy"
+    },
+    {
+      "seq": 1287,
+      "timeMs": 170390,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 151.5,
+        "y": 365
+      },
+      "elementId": "btn-buy"
+    },
+    {
+      "seq": 1288,
+      "timeMs": 170400.10000002384,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 157.5,
+        "y": 364
+      },
+      "elementId": "btn-buy"
+    },
+    {
+      "seq": 1289,
+      "timeMs": 170435.39999997616,
+      "sceneVersion": 3,
+      "kind": "enter",
+      "point": {
+        "x": 196,
+        "y": 363
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1290,
+      "timeMs": 170447.39999997616,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 214.5,
+        "y": 363
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1291,
+      "timeMs": 170457,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 230,
+        "y": 363.5
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1292,
+      "timeMs": 170469.70000004768,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 244,
+        "y": 365
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1293,
+      "timeMs": 170487.60000002384,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 264,
+        "y": 368
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1294,
+      "timeMs": 170504.79999995232,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 273.5,
+        "y": 369.5
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1295,
+      "timeMs": 170510.70000004768,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 275.5,
+        "y": 370
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1296,
+      "timeMs": 170521.89999997616,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 278.5,
+        "y": 370.5
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1297,
+      "timeMs": 170527.39999997616,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 278.5,
+        "y": 371.5
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1298,
+      "timeMs": 170585.89999997616,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 279,
+        "y": 372
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1299,
+      "timeMs": 170824.60000002384,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 278.5,
+        "y": 372.5
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1300,
+      "timeMs": 171380,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 278,
+        "y": 372.5
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1301,
+      "timeMs": 171401.10000002384,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 278.5,
+        "y": 372.5
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1302,
+      "timeMs": 171409.79999995232,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 282,
+        "y": 370
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1303,
+      "timeMs": 171423.20000004768,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 287,
+        "y": 366.5
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1304,
+      "timeMs": 171434.29999995232,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 292.5,
+        "y": 362.5
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1305,
+      "timeMs": 171445.29999995232,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 294.5,
+        "y": 357.5
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1306,
+      "timeMs": 171456.60000002384,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 288,
+        "y": 354
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1307,
+      "timeMs": 171465.79999995232,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 276,
+        "y": 350.5
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1308,
+      "timeMs": 171667.5,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 275.5,
+        "y": 349.5
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1309,
+      "timeMs": 171672.20000004768,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 277.5,
+        "y": 353.5
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1310,
+      "timeMs": 171816,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 277.5,
+        "y": 352.5
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1311,
+      "timeMs": 171837.79999995232,
+      "sceneVersion": 3,
+      "kind": "move",
+      "point": {
+        "x": 277.5,
+        "y": 351.5
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1312,
+      "timeMs": 174616.10000002384,
+      "sceneVersion": 4,
+      "kind": "layout",
+      "point": {
+        "x": 277.5,
+        "y": 351.5
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1313,
+      "timeMs": 176068.39999997616,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 280.5,
+        "y": 349.5
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1314,
+      "timeMs": 176078.60000002384,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 283.5,
+        "y": 347.5
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1315,
+      "timeMs": 176089.89999997616,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 287.5,
+        "y": 345
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1316,
+      "timeMs": 176100.29999995232,
+      "sceneVersion": 4,
+      "kind": "enter",
+      "point": {
+        "x": 291.5,
+        "y": 342.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1317,
+      "timeMs": 176112.10000002384,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 297.5,
+        "y": 338.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1318,
+      "timeMs": 176123.5,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 306,
+        "y": 332
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1319,
+      "timeMs": 176139.20000004768,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 323,
+        "y": 319
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1320,
+      "timeMs": 176166.5,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 361,
+        "y": 286.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1321,
+      "timeMs": 176168.60000002384,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 366.5,
+        "y": 282
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1322,
+      "timeMs": 176190.79999995232,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 396,
+        "y": 254
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1323,
+      "timeMs": 176213.5,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 415,
+        "y": 233
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1324,
+      "timeMs": 176239.10000002384,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 426.5,
+        "y": 217.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1325,
+      "timeMs": 176258.79999995232,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 429,
+        "y": 211.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1326,
+      "timeMs": 177356,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 430.5,
+        "y": 211
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1327,
+      "timeMs": 177366.70000004768,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 434.5,
+        "y": 210
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1328,
+      "timeMs": 177378.89999997616,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 442,
+        "y": 210
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1329,
+      "timeMs": 177390.39999997616,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 455,
+        "y": 213
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1330,
+      "timeMs": 177400.79999995232,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 473.5,
+        "y": 216
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1331,
+      "timeMs": 177412.20000004768,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 497.5,
+        "y": 218.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1332,
+      "timeMs": 177423.5,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 529.5,
+        "y": 220.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1333,
+      "timeMs": 177433.89999997616,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 557,
+        "y": 222
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1334,
+      "timeMs": 177446.20000004768,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 579.5,
+        "y": 223
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1335,
+      "timeMs": 177456.39999997616,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 590.5,
+        "y": 223.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1336,
+      "timeMs": 177465.70000004768,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 594.5,
+        "y": 225
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1337,
+      "timeMs": 177477.60000002384,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 594.5,
+        "y": 230
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1338,
+      "timeMs": 177489.89999997616,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 591,
+        "y": 234.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1339,
+      "timeMs": 177493,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 589.5,
+        "y": 237
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1340,
+      "timeMs": 177661.10000002384,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 589,
+        "y": 237.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1341,
+      "timeMs": 177676.20000004768,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 588.5,
+        "y": 239
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1342,
+      "timeMs": 177684.10000002384,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 588.5,
+        "y": 240
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1343,
+      "timeMs": 177700.70000004768,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 588.5,
+        "y": 242.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1344,
+      "timeMs": 177706.89999997616,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 589.5,
+        "y": 243
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1345,
+      "timeMs": 177721.10000002384,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 591.5,
+        "y": 245
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1346,
+      "timeMs": 177732.89999997616,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 593.5,
+        "y": 247
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1347,
+      "timeMs": 177742.79999995232,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 595.5,
+        "y": 247.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1348,
+      "timeMs": 177755.5,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 596.5,
+        "y": 248
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1349,
+      "timeMs": 177768,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 597.5,
+        "y": 248
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1350,
+      "timeMs": 177789.70000004768,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 598.5,
+        "y": 248
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1351,
+      "timeMs": 177798.70000004768,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 599.5,
+        "y": 248
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1352,
+      "timeMs": 177817.60000002384,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 600.5,
+        "y": 248
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1353,
+      "timeMs": 177848.20000004768,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 601.5,
+        "y": 248
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1354,
+      "timeMs": 177863.5,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 602.5,
+        "y": 248
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1355,
+      "timeMs": 177874.39999997616,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 604,
+        "y": 248
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1356,
+      "timeMs": 177879.39999997616,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 604.5,
+        "y": 248
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1357,
+      "timeMs": 177950.39999997616,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 605.5,
+        "y": 248
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1358,
+      "timeMs": 179295.79999995232,
+      "sceneVersion": 4,
+      "kind": "layout",
+      "point": {
+        "x": 605.5,
+        "y": 249
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1359,
+      "timeMs": 179302.79999995232,
+      "sceneVersion": 4,
+      "kind": "layout",
+      "point": {
+        "x": 605.5,
+        "y": 251
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1360,
+      "timeMs": 179317.5,
+      "sceneVersion": 4,
+      "kind": "layout",
+      "point": {
+        "x": 605.5,
+        "y": 257.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1361,
+      "timeMs": 179329.60000002384,
+      "sceneVersion": 4,
+      "kind": "layout",
+      "point": {
+        "x": 605.5,
+        "y": 270
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1362,
+      "timeMs": 179338.20000004768,
+      "sceneVersion": 4,
+      "kind": "layout",
+      "point": {
+        "x": 605.5,
+        "y": 288.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1363,
+      "timeMs": 179351.39999997616,
+      "sceneVersion": 4,
+      "kind": "layout",
+      "point": {
+        "x": 605.5,
+        "y": 313.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1364,
+      "timeMs": 179362.60000002384,
+      "sceneVersion": 4,
+      "kind": "layout",
+      "point": {
+        "x": 605.5,
+        "y": 346.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1365,
+      "timeMs": 179374.10000002384,
+      "sceneVersion": 4,
+      "kind": "layout",
+      "point": {
+        "x": 605.5,
+        "y": 385.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1366,
+      "timeMs": 179385.29999995232,
+      "sceneVersion": 4,
+      "kind": "layout",
+      "point": {
+        "x": 605.5,
+        "y": 429
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1367,
+      "timeMs": 179392,
+      "sceneVersion": 4,
+      "kind": "layout",
+      "point": {
+        "x": 605.5,
+        "y": 471.5
+      },
+      "elementId": "card-03"
+    },
+    {
+      "seq": 1368,
+      "timeMs": 179409.29999995232,
+      "sceneVersion": 4,
+      "kind": "layout",
+      "point": {
+        "x": 605.5,
+        "y": 511
+      },
+      "elementId": "card-03"
+    },
+    {
+      "seq": 1369,
+      "timeMs": 179418.5,
+      "sceneVersion": 4,
+      "kind": "layout",
+      "point": {
+        "x": 605.5,
+        "y": 547
+      },
+      "elementId": "card-03"
+    },
+    {
+      "seq": 1370,
+      "timeMs": 179429.29999995232,
+      "sceneVersion": 4,
+      "kind": "layout",
+      "point": {
+        "x": 605.5,
+        "y": 578.5
+      },
+      "elementId": "card-03"
+    },
+    {
+      "seq": 1371,
+      "timeMs": 179464.60000002384,
+      "sceneVersion": 4,
+      "kind": "layout",
+      "point": null,
+      "elementId": null
+    },
+    {
+      "seq": 1372,
+      "timeMs": 181313.70000004768,
+      "sceneVersion": 4,
+      "kind": "layout",
+      "point": {
+        "x": 673,
+        "y": 586
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1373,
+      "timeMs": 181328.60000002384,
+      "sceneVersion": 4,
+      "kind": "layout",
+      "point": {
+        "x": 673,
+        "y": 562
+      },
+      "elementId": "card-03"
+    },
+    {
+      "seq": 1374,
+      "timeMs": 181339.39999997616,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 673,
+        "y": 539.5
+      },
+      "elementId": "card-03"
+    },
+    {
+      "seq": 1375,
+      "timeMs": 181340.29999995232,
+      "sceneVersion": 4,
+      "kind": "layout",
+      "point": {
+        "x": 673,
+        "y": 539.5
+      },
+      "elementId": "card-03"
+    },
+    {
+      "seq": 1376,
+      "timeMs": 181351.10000002384,
+      "sceneVersion": 4,
+      "kind": "layout",
+      "point": {
+        "x": 673,
+        "y": 519.5
+      },
+      "elementId": "card-03"
+    },
+    {
+      "seq": 1377,
+      "timeMs": 181361.5,
+      "sceneVersion": 4,
+      "kind": "layout",
+      "point": {
+        "x": 673,
+        "y": 503
+      },
+      "elementId": "card-03"
+    },
+    {
+      "seq": 1378,
+      "timeMs": 181373,
+      "sceneVersion": 4,
+      "kind": "layout",
+      "point": {
+        "x": 673,
+        "y": 489
+      },
+      "elementId": "card-03"
+    },
+    {
+      "seq": 1379,
+      "timeMs": 181384,
+      "sceneVersion": 4,
+      "kind": "layout",
+      "point": {
+        "x": 673,
+        "y": 479
+      },
+      "elementId": "card-03"
+    },
+    {
+      "seq": 1380,
+      "timeMs": 181395,
+      "sceneVersion": 4,
+      "kind": "layout",
+      "point": {
+        "x": 673,
+        "y": 472.5
+      },
+      "elementId": "card-03"
+    },
+    {
+      "seq": 1381,
+      "timeMs": 181408.89999997616,
+      "sceneVersion": 4,
+      "kind": "layout",
+      "point": {
+        "x": 673,
+        "y": 468.5
+      },
+      "elementId": "card-03"
+    },
+    {
+      "seq": 1382,
+      "timeMs": 181429,
+      "sceneVersion": 4,
+      "kind": "layout",
+      "point": {
+        "x": 673,
+        "y": 465.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1383,
+      "timeMs": 181688.79999995232,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 672,
+        "y": 464.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1384,
+      "timeMs": 181700.89999997616,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 668.5,
+        "y": 460.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1385,
+      "timeMs": 181712.10000002384,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 662.5,
+        "y": 455.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1386,
+      "timeMs": 181722.5,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 654,
+        "y": 450
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1387,
+      "timeMs": 181734.70000004768,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 642.5,
+        "y": 444.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1388,
+      "timeMs": 181744.70000004768,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 629,
+        "y": 438.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1389,
+      "timeMs": 181756.70000004768,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 606.5,
+        "y": 429.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1390,
+      "timeMs": 181767.5,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 584.5,
+        "y": 421.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1391,
+      "timeMs": 181778.39999997616,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 565,
+        "y": 415
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1392,
+      "timeMs": 181789.60000002384,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 533.5,
+        "y": 406
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1393,
+      "timeMs": 181800.39999997616,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 505,
+        "y": 398.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1394,
+      "timeMs": 181811.39999997616,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 478,
+        "y": 391.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1395,
+      "timeMs": 181812.60000002384,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 475.5,
+        "y": 390
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1396,
+      "timeMs": 181823.5,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 449.5,
+        "y": 383.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1397,
+      "timeMs": 181834.10000002384,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 428.5,
+        "y": 377.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1398,
+      "timeMs": 181845.5,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 405.5,
+        "y": 371.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1399,
+      "timeMs": 181856.39999997616,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 388,
+        "y": 366.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1400,
+      "timeMs": 181867.5,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 373,
+        "y": 364
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1401,
+      "timeMs": 181879,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 360,
+        "y": 361.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1402,
+      "timeMs": 181888.39999997616,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 351,
+        "y": 359.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1403,
+      "timeMs": 181900.39999997616,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 341.5,
+        "y": 358.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1404,
+      "timeMs": 181912,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 332.5,
+        "y": 357
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1405,
+      "timeMs": 181923.5,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 324,
+        "y": 356.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1406,
+      "timeMs": 181934.5,
+      "sceneVersion": 4,
+      "kind": "enter",
+      "point": {
+        "x": 315,
+        "y": 355.5
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1407,
+      "timeMs": 181945.5,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 305.5,
+        "y": 355.5
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1408,
+      "timeMs": 181954.60000002384,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 296,
+        "y": 355.5
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1409,
+      "timeMs": 181966.70000004768,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 284,
+        "y": 356
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1410,
+      "timeMs": 181978.70000004768,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 271.5,
+        "y": 356.5
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1411,
+      "timeMs": 181990.29999995232,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 259,
+        "y": 356.5
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1412,
+      "timeMs": 182005.10000002384,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 242.5,
+        "y": 357
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1413,
+      "timeMs": 182006.79999995232,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 238,
+        "y": 357.5
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1414,
+      "timeMs": 182031.70000004768,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 203.5,
+        "y": 359
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1415,
+      "timeMs": 182032.89999997616,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 202,
+        "y": 359
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1416,
+      "timeMs": 182047.20000004768,
+      "sceneVersion": 4,
+      "kind": "enter",
+      "point": {
+        "x": 184.5,
+        "y": 360.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1417,
+      "timeMs": 182062.70000004768,
+      "sceneVersion": 4,
+      "kind": "enter",
+      "point": {
+        "x": 167.5,
+        "y": 361
+      },
+      "elementId": "btn-buy"
+    },
+    {
+      "seq": 1418,
+      "timeMs": 182077.60000002384,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 157,
+        "y": 361
+      },
+      "elementId": "btn-buy"
+    },
+    {
+      "seq": 1419,
+      "timeMs": 182090.89999997616,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 151,
+        "y": 361
+      },
+      "elementId": "btn-buy"
+    },
+    {
+      "seq": 1420,
+      "timeMs": 182106.79999995232,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 147,
+        "y": 361.5
+      },
+      "elementId": "btn-buy"
+    },
+    {
+      "seq": 1421,
+      "timeMs": 182116.79999995232,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 146,
+        "y": 362
+      },
+      "elementId": "btn-buy"
+    },
+    {
+      "seq": 1422,
+      "timeMs": 182142.20000004768,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 145,
+        "y": 362.5
+      },
+      "elementId": "btn-buy"
+    },
+    {
+      "seq": 1423,
+      "timeMs": 182183.10000002384,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 144,
+        "y": 363
+      },
+      "elementId": "btn-buy"
+    },
+    {
+      "seq": 1424,
+      "timeMs": 182200.5,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 143.5,
+        "y": 365
+      },
+      "elementId": "btn-buy"
+    },
+    {
+      "seq": 1425,
+      "timeMs": 182212.89999997616,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 142,
+        "y": 368
+      },
+      "elementId": "btn-buy"
+    },
+    {
+      "seq": 1426,
+      "timeMs": 182225.39999997616,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 141,
+        "y": 370
+      },
+      "elementId": "btn-buy"
+    },
+    {
+      "seq": 1427,
+      "timeMs": 182238.79999995232,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 139.5,
+        "y": 372
+      },
+      "elementId": "btn-buy"
+    },
+    {
+      "seq": 1428,
+      "timeMs": 182260,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 139,
+        "y": 373
+      },
+      "elementId": "btn-buy"
+    },
+    {
+      "seq": 1429,
+      "timeMs": 182634.39999997616,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 138.5,
+        "y": 373
+      },
+      "elementId": "btn-buy"
+    },
+    {
+      "seq": 1430,
+      "timeMs": 182662.79999995232,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 138.5,
+        "y": 373.5
+      },
+      "elementId": "btn-buy"
+    },
+    {
+      "seq": 1431,
+      "timeMs": 184090.29999995232,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 142,
+        "y": 371.5
+      },
+      "elementId": "btn-buy"
+    },
+    {
+      "seq": 1432,
+      "timeMs": 184100.5,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 148.5,
+        "y": 369.5
+      },
+      "elementId": "btn-buy"
+    },
+    {
+      "seq": 1433,
+      "timeMs": 184111.89999997616,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 158,
+        "y": 365.5
+      },
+      "elementId": "btn-buy"
+    },
+    {
+      "seq": 1434,
+      "timeMs": 184123.29999995232,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 172.5,
+        "y": 361.5
+      },
+      "elementId": "btn-buy"
+    },
+    {
+      "seq": 1435,
+      "timeMs": 184134.79999995232,
+      "sceneVersion": 4,
+      "kind": "enter",
+      "point": {
+        "x": 195,
+        "y": 356.5
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1436,
+      "timeMs": 184146.70000004768,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 217.5,
+        "y": 353.5
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1437,
+      "timeMs": 184156.39999997616,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 238,
+        "y": 352
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1438,
+      "timeMs": 184179.60000002384,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 305,
+        "y": 349
+      },
+      "elementId": "btn-save"
+    },
+    {
+      "seq": 1439,
+      "timeMs": 184204.10000002384,
+      "sceneVersion": 4,
+      "kind": "enter",
+      "point": {
+        "x": 388.5,
+        "y": 348
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1440,
+      "timeMs": 184226.60000002384,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 453.5,
+        "y": 348
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1441,
+      "timeMs": 184249.39999997616,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 488,
+        "y": 348.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1442,
+      "timeMs": 184272.5,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 509.5,
+        "y": 349
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1443,
+      "timeMs": 184286.5,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 511.5,
+        "y": 349.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1444,
+      "timeMs": 184415.60000002384,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 511,
+        "y": 349.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1445,
+      "timeMs": 184430.20000004768,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 508,
+        "y": 349.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1446,
+      "timeMs": 184445.60000002384,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 504,
+        "y": 347.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1447,
+      "timeMs": 184454.70000004768,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 502,
+        "y": 345.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1448,
+      "timeMs": 184467.79999995232,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 499,
+        "y": 343.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1449,
+      "timeMs": 184475,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 498,
+        "y": 341.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1450,
+      "timeMs": 184489.10000002384,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 495.5,
+        "y": 339.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1451,
+      "timeMs": 184501.29999995232,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 494,
+        "y": 337.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1452,
+      "timeMs": 184512.10000002384,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 493,
+        "y": 335.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1453,
+      "timeMs": 184521.89999997616,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 491.5,
+        "y": 333.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1454,
+      "timeMs": 184533.89999997616,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 490.5,
+        "y": 331.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1455,
+      "timeMs": 184543.10000002384,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 490,
+        "y": 329.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1456,
+      "timeMs": 184550.10000002384,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 490,
+        "y": 328.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1457,
+      "timeMs": 184566,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 489.5,
+        "y": 326.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1458,
+      "timeMs": 184571.29999995232,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 489.5,
+        "y": 325.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1459,
+      "timeMs": 184586.89999997616,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 489.5,
+        "y": 324.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1460,
+      "timeMs": 184676.89999997616,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 489.5,
+        "y": 324
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1461,
+      "timeMs": 186373.89999997616,
+      "sceneVersion": 4,
+      "kind": "layout",
+      "point": {
+        "x": 489.5,
+        "y": 323
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1462,
+      "timeMs": 186384.79999995232,
+      "sceneVersion": 4,
+      "kind": "layout",
+      "point": {
+        "x": 489.5,
+        "y": 321
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1463,
+      "timeMs": 186395.5,
+      "sceneVersion": 4,
+      "kind": "layout",
+      "point": {
+        "x": 489.5,
+        "y": 317
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1464,
+      "timeMs": 186798.79999995232,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 514.5,
+        "y": 295.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1465,
+      "timeMs": 186810.20000004768,
+      "sceneVersion": 4,
+      "kind": "layout",
+      "point": {
+        "x": 514.5,
+        "y": 295.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1466,
+      "timeMs": 186815,
+      "sceneVersion": 4,
+      "kind": "layout",
+      "point": {
+        "x": 515.5,
+        "y": 208.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1467,
+      "timeMs": 186826.10000002384,
+      "sceneVersion": 4,
+      "kind": "move",
+      "point": {
+        "x": 517.5,
+        "y": 207.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1468,
+      "timeMs": 188031.70000004768,
+      "sceneVersion": 5,
+      "kind": "layout",
+      "point": {
+        "x": 517.5,
+        "y": 207.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1469,
+      "timeMs": 189142.79999995232,
+      "sceneVersion": 5,
+      "kind": "move",
+      "point": {
+        "x": 521.5,
+        "y": 206
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1470,
+      "timeMs": 189160,
+      "sceneVersion": 5,
+      "kind": "move",
+      "point": {
+        "x": 525.5,
+        "y": 204.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1471,
+      "timeMs": 189175.70000004768,
+      "sceneVersion": 5,
+      "kind": "move",
+      "point": {
+        "x": 536.5,
+        "y": 205
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1472,
+      "timeMs": 189189.5,
+      "sceneVersion": 5,
+      "kind": "move",
+      "point": {
+        "x": 550.5,
+        "y": 207.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1473,
+      "timeMs": 189206.60000002384,
+      "sceneVersion": 5,
+      "kind": "move",
+      "point": {
+        "x": 571,
+        "y": 212
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1474,
+      "timeMs": 189221.70000004768,
+      "sceneVersion": 5,
+      "kind": "move",
+      "point": {
+        "x": 593.5,
+        "y": 216
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1475,
+      "timeMs": 189238.5,
+      "sceneVersion": 5,
+      "kind": "move",
+      "point": {
+        "x": 618,
+        "y": 221
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1476,
+      "timeMs": 189253.79999995232,
+      "sceneVersion": 5,
+      "kind": "move",
+      "point": {
+        "x": 642.5,
+        "y": 225
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1477,
+      "timeMs": 189270.79999995232,
+      "sceneVersion": 5,
+      "kind": "move",
+      "point": {
+        "x": 661,
+        "y": 228.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1478,
+      "timeMs": 189285.10000002384,
+      "sceneVersion": 5,
+      "kind": "move",
+      "point": {
+        "x": 676.5,
+        "y": 230.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1479,
+      "timeMs": 189289.79999995232,
+      "sceneVersion": 5,
+      "kind": "move",
+      "point": {
+        "x": 680.5,
+        "y": 231.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1480,
+      "timeMs": 189301.60000002384,
+      "sceneVersion": 5,
+      "kind": "move",
+      "point": {
+        "x": 690.5,
+        "y": 233
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1481,
+      "timeMs": 189311.60000002384,
+      "sceneVersion": 5,
+      "kind": "move",
+      "point": {
+        "x": 697,
+        "y": 234
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1482,
+      "timeMs": 189321.60000002384,
+      "sceneVersion": 5,
+      "kind": "move",
+      "point": {
+        "x": 701.5,
+        "y": 234.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1483,
+      "timeMs": 189331.70000004768,
+      "sceneVersion": 5,
+      "kind": "move",
+      "point": {
+        "x": 704.5,
+        "y": 235
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1484,
+      "timeMs": 189343.70000004768,
+      "sceneVersion": 5,
+      "kind": "move",
+      "point": {
+        "x": 706.5,
+        "y": 235.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1485,
+      "timeMs": 189353.79999995232,
+      "sceneVersion": 5,
+      "kind": "move",
+      "point": {
+        "x": 708,
+        "y": 235.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1486,
+      "timeMs": 189368,
+      "sceneVersion": 5,
+      "kind": "move",
+      "point": {
+        "x": 708.5,
+        "y": 235.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1487,
+      "timeMs": 189443.89999997616,
+      "sceneVersion": 5,
+      "kind": "move",
+      "point": {
+        "x": 709.5,
+        "y": 236.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1488,
+      "timeMs": 189466.70000004768,
+      "sceneVersion": 5,
+      "kind": "move",
+      "point": {
+        "x": 710.5,
+        "y": 237
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1489,
+      "timeMs": 189476.89999997616,
+      "sceneVersion": 5,
+      "kind": "move",
+      "point": {
+        "x": 712,
+        "y": 237
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1490,
+      "timeMs": 189483.10000002384,
+      "sceneVersion": 5,
+      "kind": "move",
+      "point": {
+        "x": 712.5,
+        "y": 237
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1491,
+      "timeMs": 189494.79999995232,
+      "sceneVersion": 5,
+      "kind": "move",
+      "point": {
+        "x": 713.5,
+        "y": 237.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1492,
+      "timeMs": 189508.79999995232,
+      "sceneVersion": 5,
+      "kind": "move",
+      "point": {
+        "x": 714.5,
+        "y": 238
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1493,
+      "timeMs": 189518.60000002384,
+      "sceneVersion": 5,
+      "kind": "move",
+      "point": {
+        "x": 716,
+        "y": 238
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1494,
+      "timeMs": 189531.89999997616,
+      "sceneVersion": 5,
+      "kind": "move",
+      "point": {
+        "x": 717,
+        "y": 239
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1495,
+      "timeMs": 189535.79999995232,
+      "sceneVersion": 5,
+      "kind": "move",
+      "point": {
+        "x": 717.5,
+        "y": 239
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1496,
+      "timeMs": 189555.79999995232,
+      "sceneVersion": 5,
+      "kind": "move",
+      "point": {
+        "x": 719.5,
+        "y": 241.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1497,
+      "timeMs": 189562.79999995232,
+      "sceneVersion": 5,
+      "kind": "move",
+      "point": {
+        "x": 720.5,
+        "y": 242
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1498,
+      "timeMs": 189571.89999997616,
+      "sceneVersion": 5,
+      "kind": "move",
+      "point": {
+        "x": 721,
+        "y": 244
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1499,
+      "timeMs": 189584.29999995232,
+      "sceneVersion": 5,
+      "kind": "layout",
+      "point": {
+        "x": 721,
+        "y": 244
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1500,
+      "timeMs": 189594.20000004768,
+      "sceneVersion": 5,
+      "kind": "move",
+      "point": {
+        "x": 721.5,
+        "y": 246
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1501,
+      "timeMs": 189595.5,
+      "sceneVersion": 5,
+      "kind": "layout",
+      "point": {
+        "x": 721.5,
+        "y": 246
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1502,
+      "timeMs": 189606.39999997616,
+      "sceneVersion": 5,
+      "kind": "layout",
+      "point": {
+        "x": 721.5,
+        "y": 250
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1503,
+      "timeMs": 189613.29999995232,
+      "sceneVersion": 5,
+      "kind": "layout",
+      "point": {
+        "x": 721.5,
+        "y": 256.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1504,
+      "timeMs": 189629.39999997616,
+      "sceneVersion": 5,
+      "kind": "layout",
+      "point": {
+        "x": 721.5,
+        "y": 267.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1505,
+      "timeMs": 189634.20000004768,
+      "sceneVersion": 5,
+      "kind": "move",
+      "point": {
+        "x": 722,
+        "y": 285
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1506,
+      "timeMs": 189636,
+      "sceneVersion": 5,
+      "kind": "layout",
+      "point": {
+        "x": 722,
+        "y": 285
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1507,
+      "timeMs": 189650.89999997616,
+      "sceneVersion": 5,
+      "kind": "layout",
+      "point": {
+        "x": 722,
+        "y": 310.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1508,
+      "timeMs": 189658.29999995232,
+      "sceneVersion": 5,
+      "kind": "layout",
+      "point": {
+        "x": 722,
+        "y": 345.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1509,
+      "timeMs": 189674,
+      "sceneVersion": 5,
+      "kind": "layout",
+      "point": {
+        "x": 722,
+        "y": 387
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1510,
+      "timeMs": 189684.20000004768,
+      "sceneVersion": 5,
+      "kind": "layout",
+      "point": {
+        "x": 722,
+        "y": 433
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1511,
+      "timeMs": 189696,
+      "sceneVersion": 5,
+      "kind": "layout",
+      "point": {
+        "x": 722,
+        "y": 481.5
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1512,
+      "timeMs": 189706.5,
+      "sceneVersion": 5,
+      "kind": "layout",
+      "point": {
+        "x": 722,
+        "y": 529
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1513,
+      "timeMs": 189718.89999997616,
+      "sceneVersion": 5,
+      "kind": "layout",
+      "point": {
+        "x": 722,
+        "y": 572
+      },
+      "elementId": null
+    },
+    {
+      "seq": 1514,
+      "timeMs": 189732.70000004768,
+      "sceneVersion": 5,
+      "kind": "layout",
+      "point": null,
+      "elementId": null
+    }
+  ],
+  "pointerScope": "full-retained-history",
+  "audioWavBase64": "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0v/v/wMA+P8GAPL/+v8qACQALABGAE4ASABcAHYAkAC8AAABSgFrAWsBZQFoAU8BUAE5ARgBBwH+ABMB9QAAAfUA3gD6APoA0gD1AAYB7gD7ALYA2ADrAOwA5AChALsAvQCUAHUAUQBeAGgAVwCWAJYAmACrAIIAcQBTADwAEwDl/8P/mP+W/6H/lv9n/zz/Jf8b/w3/8P4H//j+Bf8H/w7/Uf9T/4H/mv+I/4L/Wf9W/0T/Lv8T/yX/J/9C/43/PP+V/3z/SP+F/0H/af8k/yr/G/8N/1L/Ov+4/63/lf/N/5r/h/+1/5v/1v8QANv/agCKAJcA0ADgAAEB7wC6AOMAzwCvAOMAsQAZAS8BXQFtAXcBrwFqAW8BTwFGATEBCAHYAMgA1wDRANEA1gDGALUArADcAAAB/QAKAd4A+AAWARwBFwEFARsBxgChALcAggBtAFwAOQBDADsAEwD1/wIA6P/B/6H/c/9p/yL/Hv8t/wz/Sf9S/0j/Zv95/2D/Yv9S/yz/F//y/gz/Ff8T/xL/EP84/0f/P/8//y7/Qv8z/yT/LP9D/3X/W/9L/3P/d/9h/33/lP+V/5v/j/+F/4H/W/8//0j/Of9B/1f/Sf9N/1j/Rf81/zf/cf+N/5r/pP+m/93/5P8AACMAWABGAB4AMAAWAB4AGwBnAIYAWgB1AHsAmgCzALcAxwCtAJMAdQBoAFwAWQBNAE4AWwBMAFgAOQAQAC8AOwA4AG0AiwCfALEAvgC/AAcBqQCeAMgAMgB6AEEAbQCGAGcAkABMAEMA8v8PAOr/5/+2/9r/0P/K/93/k//F/5f/5P/Z/4v/gv+Q/2H/dP9Z/zP/af8j/0z/av9Y/4X/bf+n/4j/Yf+h/1//f/+d/1r/ff9j/4X/y/+v/5z/kv++/8n/z//Q/77/xf/X/8X/5/8TABIACwAnADwAKgAgAAEAzP+s/4H/Zv9w/2j/lP+z/8f//v8HAC0AMwA3AEoAfwB/ALYA/QDxAE0BJAFBAT0BSAFTAesALAEdAewA5QCgAN0A0gDRAAQB4gD2ANYA3ADMALsA2gC0AMwAyQC8AL8AmgC1AM0AiQCYAJIAIQAGABsA5/97/6f/r/8m/3b/uP+c/6j/6v+w/5T/FQCJ/4D/hP8c/1b/Zv8y/17/Rv8Q/1j/Z/9+/6z/uP+r/8j/z/8EAPv/7/9bAE0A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",
+  "audioIncluded": true
+}
