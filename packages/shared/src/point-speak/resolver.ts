@@ -128,14 +128,23 @@ function resolveEntity(m: Mention, t: number, u: number, samples: readonly Point
   //  - elements inside the onset uncertainty window (direct but uncertain), and
   //  - elements touched in the lookback window [t − lookback, t + u] (history).
   // They must agree; any disagreement is a conflict to clarify, never a silent pick.
-  const lookSegs = segments(samples, t - config.lookbackMs, t + u).filter(s => s.elementId && known.has(s.elementId));
+  // A later mention only weighs what comes after the stay the previous mention already explains (rivalCutoff), so a
+  // long settled dwell on A cannot outvote the B the user moved on to before 「…这个」. The cut applies only when the
+  // remainder holds a real dwell (≥ minDwell): after a mere graze, or a return to blank from the same A, the full
+  // lookback stands (a graze stays a conflict; the same element may be referenced again).
+  const fullFrom = t - config.lookbackMs;
+  const cut = prev === null ? fullFrom : Math.max(fullFrom, rivalCutoff(samples, prev));
+  const knownSegs = (from: number) => segments(samples, from, t + u).filter(s => s.elementId && known.has(s.elementId));
+  const from = cut > fullFrom && [...coverage(knownSegs(cut)).values()].some(ms => ms >= config.minDwellMs) ? cut : fullFrom;
+  const span = `[−${Math.round(t - from)}, +${Math.round(u)}] ms${from === fullFrom ? '' : ' (after the stay the previous mention settled)'}`;
+  const lookSegs = knownSegs(from);
   const lookSeqs = lookSegs.map(s => s.seq);
   const recent = ranked(coverage(lookSegs));
-  const inWindow = new Set(coverage(segments(samples, t - u, t + u)).keys());
+  const inWindow = new Set(coverage(segments(samples, Math.max(t - u, from), t + u)).keys());
   const conflict = (why: string) => ({ mentionId: m.id, status: 'ambiguous' as const, alternatives: [...recent].sort((a, b) => Number(inWindow.has(b[0])) - Number(inWindow.has(a[0]))).map(([id]) => element(id)),
-    evidenceSeqs: lookSeqs, reason: `no target at the onset; ${why}: ${recent.map(([id, ms]) => `${id} ${Math.round(ms)} ms`).join(', ')} within [−${config.lookbackMs}, +${Math.round(u)}] ms` });
+    evidenceSeqs: lookSeqs, reason: `no target at the onset; ${why}: ${recent.map(([id, ms]) => `${id} ${Math.round(ms)} ms`).join(', ')} within ${span}` });
   const resolved = (id: string, ms: number, why: string): Binding => ({ mentionId: m.id, status: 'resolved', target: element(id), alternatives: [], evidenceSeqs: lookSeqs, score: ms,
-    reason: `no target at the onset; ${why} within the lookback window [−${config.lookbackMs}, +${Math.round(u)}] ms` });
+    reason: `no target at the onset; ${why} within the lookback window ${span}` });
 
   if (recent.length === 0) return { mentionId: m.id, status: 'unresolved', alternatives: [], evidenceSeqs: lookSeqs, reason: `no element at the onset or within the ${config.lookbackMs} ms lookback` };
   if (recent.length === 1) return resolved(recent[0][0], recent[0][1], `${recent[0][0]} is the only element touched`);
@@ -183,9 +192,9 @@ function resolveLocation(m: Mention, t: number, u: number, samples: readonly Poi
 
 /**
  * Binds every mention on its own pointer evidence (the same element may be referenced repeatedly, A→B→A); the only
- * coupling is that a later entity's recent-entry conflict check skips what the previous mention already explains
- * (see rivalCutoff). Only samples of the scene's current version are used; older-version trajectories never drive
- * edits of a newer scene.
+ * coupling is that a later entity's recent-entry conflict check and its blank-onset lookback skip what the previous
+ * mention already explains (see rivalCutoff). Only samples of the scene's current version are used; older-version
+ * trajectories never drive edits of a newer scene.
  */
 export function resolveMentions(mentions: readonly Mention[], history: readonly PointerSample[], scene: SceneSnapshot, config: ResolveConfig = DEFAULT_RESOLVE_CONFIG): Binding[] {
   const samples = history.filter(s => s.sceneVersion === scene.version).sort((a, b) => a.timeMs - b.timeMs || a.seq - b.seq);

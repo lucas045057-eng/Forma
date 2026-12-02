@@ -106,6 +106,41 @@ describe('resolveMentions', () => {
     expect(second.alternatives).toContainEqual({ kind: 'element', elementId: 'btn-buy' });
   });
 
+  it('two mentions, second spoken after leaving B: a settled dwell on A no longer outvotes B in the lookback', () => {
+    // A 200–1100 (first 这个 at 1000 binds A), blank, B 1150–1550 (400 ms), blank 200 ms, second 这个 at 1750.
+    // Over the full lookback A's 850 ms > 2 × B's 400 ms would silently rebind the second mention to A.
+    const h = track([[0, null], [200, 'btn-buy'], [1100, null], [1150, 'btn-save'], [1550, null]]);
+    const two = [mention(1, 'ENTITY', 1000), mention(2, 'ENTITY', 1750)];
+    const [, second] = resolveMentions(two, h, scene, lookback);
+    expect(targets(resolveMentions(two, h, scene, lookback))).toEqual(['btn-buy', 'btn-save']);
+    expect(second.reason).toMatch(/after the stay the previous mention settled/);
+    expect(targets(resolveMentions(two, h, scene, instant))).toEqual(['btn-buy', 'unresolved']);
+    // A single mention at the same moment still weighs the whole lookback (A dominates B).
+    expect(targets(resolveMentions([mention(1, 'ENTITY', 1750)], h, scene, lookback))).toEqual(['btn-buy']);
+  });
+
+  it('two mentions, second after a quick B → C sweep into blank: ambiguous between B and C only, never A', () => {
+    const h = track([[0, null], [200, 'btn-buy'], [1100, null], [1150, 'btn-save'], [1350, 'btn-gift'], [1550, null]]);
+    const [first, second] = resolveMentions([mention(1, 'ENTITY', 1000), mention(2, 'ENTITY', 1750)], h, scene, lookback);
+    expect(first).toMatchObject({ status: 'resolved', target: { elementId: 'btn-buy' } });
+    expect(second.status).toBe('ambiguous');
+    expect(second.alternatives).toEqual([{ kind: 'element', elementId: 'btn-save' }, { kind: 'element', elementId: 'btn-gift' }]);
+  });
+
+  it('two mentions, second after returning to blank from the settled A: the same element is recalled again', () => {
+    const h = track([[0, null], [200, 'btn-buy'], [1100, null]]);
+    expect(targets(resolveMentions([mention(1, 'ENTITY', 1000), mention(2, 'ENTITY', 1500)], h, scene, lookback))).toEqual(['btn-buy', 'btn-buy']);
+  });
+
+  it('two mentions with an unsettled first: the second only skips dwell before the first onset', () => {
+    // First 这个 at 1000 is ambiguous (A entered 100 ms earlier after a long C). The C dwell before 1000 is not
+    // explained, but the second mention's own history starts at that onset: A 1000–1400 is the only element after it.
+    const h = track([[0, 'btn-gift'], [900, 'btn-buy'], [1400, null]]);
+    const [first, second] = resolveMentions([mention(1, 'ENTITY', 1000), mention(2, 'ENTITY', 1600)], h, scene, lookback);
+    expect(first.status).toBe('ambiguous');
+    expect(second).toMatchObject({ status: 'resolved', target: { elementId: 'btn-buy' } });
+  });
+
   it('SC-03: fast 这个…这个 ~500 ms apart binds [A, B] even when B was entered only 150 ms before the second onset', () => {
     // A held 0–1350 (first 这个 at 1000), B entered at 1350, second 这个 at 1500.
     const h = track([[0, 'btn-buy'], [1350, 'btn-save']]);
